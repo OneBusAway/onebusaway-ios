@@ -1039,6 +1039,25 @@ final class StopViewModelTests: OBATestCase {
 
     // MARK: - Alarm Creation
 
+    @Test(arguments: [true, false]) @MainActor
+    func `Departure alarms are offered only for boardable visits`(departureEnabled: Bool) throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name), analytics: AnalyticsMock())
+        app.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: app)
+        try #require(app.obacoService != nil)
+        let reference = Int(Date(timeIntervalSinceNow: 20 * 60).timeIntervalSinceReferenceDate)
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: reference,
+            scheduledDeparture: reference,
+            departureEnabled: departureEnabled
+        )
+        let stop = StopViewModel(application: app, stopID: testStopID)
+        let trip = TripPageActionPresenter(application: app, presentingController: { nil })
+
+        #expect(stop.canCreateAlarm(for: departure) == departureEnabled)
+        #expect(trip.canCreateAlarm(for: departure) == departureEnabled)
+    }
+
     /// The rider tapped "Don't Allow" on the first-time prompt that `pushID()`
     /// raised. That's the Settings dead end, not a failed alarm, so the page shows
     /// the Settings guidance and no alarm error.
@@ -1965,6 +1984,26 @@ final class StopViewModelTests: OBATestCase {
         #expect(announcements.isEmpty)
         #expect(viewModel.operationError != nil)
         #expect(!viewModel.isLoading)
+    }
+
+    /// Back-to-back rider-initiated refreshes must each speak completion confirmation
+    /// so VoiceOver users always know a manual refresh succeeded.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Consecutive rider refreshes announce completion every time`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(
+            dataLoader: dataLoader,
+            analytics: AnalyticsMock(),
+            arrivalsFixture: "arrivals_and_departures_for_stop_1_10020.json"
+        )
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+        var announcements: [String] = []
+
+        await StopPageView.refreshAndAnnounce(viewModel: viewModel) { announcements.append($0) }
+        await StopPageView.refreshAndAnnounce(viewModel: viewModel) { announcements.append($0) }
+
+        #expect(recordedArrivalsRequests(in: dataLoader).count == 2)
+        #expect(announcements == [StopPageView.refreshedAnnouncement, StopPageView.refreshedAnnouncement])
     }
 
     /// A stale response from a superseded refresh unwinding after a newer refresh has

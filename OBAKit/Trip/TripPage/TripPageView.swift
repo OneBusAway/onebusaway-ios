@@ -272,11 +272,55 @@ struct TripPageView: View {
         viewModel.destinationArrivalDeparture ?? departure
     }
 
+    private var fallbackRouteName: String {
+        Self.displayRouteName(
+            activeDeparture: activeDeparture,
+            departure: departure,
+            route: route
+        )
+    }
+
+    private static func nonBlank(_ value: String?) -> String? {
+        String.nilifyBlankValue(value?.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    static func displayRouteName(
+        activeDeparture: ArrivalDeparture?,
+        departure: ArrivalDeparture?,
+        route: Route?
+    ) -> String {
+        nonBlank(activeDeparture?.routeShortName)
+            ?? nonBlank(departure?.routeShortName)
+            ?? nonBlank(route?.shortName)
+            ?? nonBlank(activeDeparture?.routeLongName)
+            ?? nonBlank(departure?.routeLongName)
+            ?? nonBlank(route?.longName)
+            ?? nonBlank(route?.routeDescription)
+            ?? nonBlank(activeDeparture?.routeDisplayName)
+            ?? nonBlank(departure?.routeDisplayName)
+            ?? nonBlank(route?.displayName)
+            ?? ""
+    }
+
+    static func displayHeadsign(
+        departure: ArrivalDeparture?,
+        trip: Trip?,
+        fallbackRouteName: String
+    ) -> String {
+        nonBlank(departure?.tripHeadsign)
+            ?? nonBlank(trip?.headsign)
+            ?? fallbackRouteName
+    }
+
     private var card: some View {
         TripCardView(
             departure: activeDeparture,
-            routeShortName: route?.shortName ?? "",
-            headsign: departure?.tripHeadsign ?? convertible.trip?.headsign ?? route?.shortName ?? "",
+            routeShortName: fallbackRouteName,
+            headsign: Self.displayHeadsign(
+                departure: departure,
+                trip: convertible.trip,
+                fallbackRouteName: fallbackRouteName
+            ),
             routeColor: routeColor,
             routeTextColor: route?.textColor.map { Color(uiColor: $0) },
             provenance: TripProvenanceLine.text(

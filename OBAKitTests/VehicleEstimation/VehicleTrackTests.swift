@@ -173,6 +173,17 @@ struct VehicleTrackTests {
         #expect(track.estimate(at: F.t0 - 60)?.mode == .holding)
     }
 
+    @Test func `Extrapolation starts at the delayed terminal departure and ends at the fix horizon`() {
+        var tunables = VehicleEstimationTunables.default
+        tunables.horizon = 50
+        var track = track(F.tenMetersPerSecond(), tunables: tunables)
+        _ = track.ingest(F.fix(north: 0, at: -30, scheduleDeviation: 10), now: F.t0 - 30)
+        expectClose(s(&track, at: 10), 0, within: 0.5)
+        expectClose(s(&track, at: 11), 10, within: 0.5)
+        expectClose(s(&track, at: 21), 100, within: 0.5)
+        #expect(track.estimate(at: F.t0 + 21)?.mode == .frozen)
+    }
+
     @Test func `A vehicle at the last stop holds there`() {
         var track = track()
         _ = track.ingest(F.fix(north: 980, at: 0), now: F.t0)

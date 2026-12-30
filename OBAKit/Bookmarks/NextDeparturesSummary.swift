@@ -27,12 +27,25 @@ nonisolated enum NextDeparturesSummary {
         let scheduleStatus: ScheduleStatus
         /// Rounded minutes off the timetable; positive is late.
         let deviationMinutes: Int
+        /// Crowding reported by the vehicle, for spoken guidance.
+        let occupancy: ArrivalDeparture.OccupancyStatus?
 
-        init(date: Date, isRealTime: Bool, scheduleStatus: ScheduleStatus, deviationMinutes: Int) {
+        init(
+            date: Date,
+            isRealTime: Bool,
+            scheduleStatus: ScheduleStatus,
+            deviationMinutes: Int,
+            occupancy: ArrivalDeparture.OccupancyStatus? = nil
+        ) {
             self.date = date
             self.isRealTime = isRealTime
             self.scheduleStatus = scheduleStatus
             self.deviationMinutes = deviationMinutes
+            if isRealTime, let occupancy, occupancy != .unknown, occupancy != .noDataAvailable {
+                self.occupancy = occupancy
+            } else {
+                self.occupancy = nil
+            }
         }
 
         init(arrivalDeparture: ArrivalDeparture) {
@@ -40,7 +53,8 @@ nonisolated enum NextDeparturesSummary {
                 date: arrivalDeparture.arrivalDepartureDate,
                 isRealTime: arrivalDeparture.predicted,
                 scheduleStatus: arrivalDeparture.scheduleStatus,
-                deviationMinutes: arrivalDeparture.deviationFromScheduleInMinutes
+                deviationMinutes: arrivalDeparture.deviationFromScheduleInMinutes,
+                occupancy: arrivalDeparture.occupancyStatus
             )
         }
     }
@@ -97,7 +111,7 @@ nonisolated enum NextDeparturesSummary {
             let fmt = OBALoc("next_departures_intent.load_failed_fmt", value: "Couldn't load departures for %@. Check your connection and try again.", comment: "Siri response when departures could not be fetched. {Bookmark or stop name}")
             return String(format: fmt, name)
         case let .departures(bookmarkName, routeShortName, headsign, departures):
-            if let sentence = departuresSentence(routeShortName: routeShortName, headsign: headsign, dates: departures.map(\.date), now: now) {
+            if let sentence = departuresSentence(routeShortName: routeShortName, headsign: headsign, departures: departures, now: now) {
                 return sentence
             }
             let fmt = OBALoc("next_departures_intent.no_departures_fmt", value: "No departures for %@ in the next hour.", comment: "Siri response when a bookmarked trip has no upcoming departures. {Bookmark name}")
@@ -134,22 +148,23 @@ nonisolated enum NextDeparturesSummary {
     }
 
     /// "550 to Seattle departs in 5 minutes. Then in 17 minutes and in 32 minutes."
-    /// `nil` when nothing in `dates` is still to come.
-    static func departuresSentence(routeShortName: String, headsign: String, dates: [Date], now: Date) -> String? {
+    /// `nil` when no departure is still to come.
+    static func departuresSentence(routeShortName: String, headsign: String, departures: [Departure], now: Date) -> String? {
         // Floor matches `ArrivalDeparture.temporalState`: anything under a minute
         // to the past is gone; the minute still in progress, or in progress of
         // starting, reads "now".
-        let minutes = dates.sorted()
-            .map { Int(floor($0.timeIntervalSince(now) / 60)) }
-            .filter { $0 >= 0 }
+        let times = departures.sorted { $0.date < $1.date }
+            .map { (departure: $0, minutes: Int(floor($0.date.timeIntervalSince(now) / 60))) }
+            .filter { $0.minutes >= 0 }
             .prefix(maximumDepartures)
+            .map { spokenTime(for: $0.departure, minutes: $0.minutes) }
 
-        guard let first = minutes.first else { return nil }
+        guard let first = times.first else { return nil }
 
         let firstFmt = OBALoc("next_departures_intent.first_departure_fmt", value: "%1$@ to %2$@ departs %3$@.", comment: "Siri response naming the next departure. {Route short name} to {Headsign} departs {'now' or 'in X minutes'}.")
-        let sentence = String(format: firstFmt, routeShortName, headsign, relativeTime(minutes: first))
+        let sentence = String(format: firstFmt, routeShortName, headsign, first)
 
-        let later = minutes.dropFirst().map(relativeTime(minutes:))
+        let later = Array(times.dropFirst())
         guard !later.isEmpty else { return sentence }
 
         let laterFmt = OBALoc("next_departures_intent.later_departures_fmt", value: "Then %@.", comment: "Siri response listing the departures after the next one. {List of 'in X minutes'}")
@@ -161,13 +176,20 @@ nonisolated enum NextDeparturesSummary {
 
     /// "8 to Downtown in 4 minutes", or "8 in 4 minutes" without a headsign.
     static func stopDepartureText(_ departure: StopDeparture, minutes: Int) -> String {
-        let time = relativeTime(minutes: minutes)
+        let time = spokenTime(for: departure.departure, minutes: minutes)
         guard let headsign = departure.headsign else {
             let fmt = OBALoc("next_departures_intent.stop_departure_no_headsign_fmt", value: "%1$@ %2$@", comment: "Siri response: one departure from a stop whose trip has no destination name. {Route short name} {'now' or 'in X minutes'}, for example '8 in 4 minutes'.")
             return String(format: fmt, departure.routeShortName, time)
         }
         let fmt = OBALoc("next_departures_intent.stop_departure_fmt", value: "%1$@ to %2$@ %3$@", comment: "Siri response: one departure from a stop. {Route short name} to {Headsign} {'now' or 'in X minutes'}, for example '8 to Downtown in 4 minutes'.")
         return String(format: fmt, departure.routeShortName, headsign, time)
+    }
+
+    /// Keep the crowding description beside the departure whose vehicle reported it.
+    static func spokenTime(for departure: Departure, minutes: Int) -> String {
+        let time = relativeTime(minutes: minutes)
+        guard let occupancy = departure.occupancy else { return time }
+        return "\(time) (\(OccupancyBadge.localizedDescription(occupancy)))"
     }
 
     static func relativeTime(minutes: Int) -> String {

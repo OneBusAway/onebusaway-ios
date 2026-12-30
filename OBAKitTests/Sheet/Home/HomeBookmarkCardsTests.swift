@@ -107,4 +107,73 @@ final class HomeBookmarkCardsTests: OBATestCase {
         #expect(largeFitted.height > emptyFitted.height)
         #expect(a11yFitted.height > largeFitted.height)
     }
+
+    @Test func `HomeBookmarkCards renders card for long-name-only route with blank shortName`() throws {
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [
+            "agencies": [[
+                "id": "95",
+                "name": "Washington State Ferries",
+                "url": "https://example.com",
+                "timezone": "America/Los_Angeles",
+                "lang": "en",
+                "phone": "555-0195",
+                "privateService": false
+            ]],
+            "routes": [[
+                "id": "95_73",
+                "agencyId": "95",
+                "shortName": "",
+                "longName": "Seattle - Bainbridge Island",
+                "type": 4
+            ]],
+            "stops": [[
+                "id": "95_pier52",
+                "code": "52",
+                "name": "Pier 52",
+                "lat": 47.602,
+                "lon": -122.338,
+                "locationType": 0,
+                "routeIds": ["95_73"]
+            ]]
+        ])
+        let nowMs = Int64(Date().addingTimeInterval(300).timeIntervalSince1970 * 1000)
+        let arrival = try Fixtures.dictionaryToModel(type: ArrivalDeparture.self, dictionary: [
+            "arrivalEnabled": true,
+            "blockTripSequence": 1,
+            "departureEnabled": true,
+            "distanceFromStop": 100.0,
+            "lastUpdateTime": nowMs,
+            "numberOfStopsAway": 1,
+            "predicted": true,
+            "routeId": "95_73",
+            "routeShortName": "",
+            "scheduledArrivalTime": nowMs,
+            "scheduledDepartureTime": nowMs,
+            "serviceDate": nowMs,
+            "situationIds": [],
+            "status": "SCHEDULED",
+            "stopId": "95_pier52",
+            "stopSequence": 1,
+            "tripHeadsign": "Bainbridge Island",
+            "tripId": "95_trip_1",
+            "vehicleId": "95_vessel_1"
+        ])
+        arrival.loadReferences(references, regionIdentifier: pugetSoundRegionIdentifier)
+
+        let bookmark = try #require(Bookmark(
+            name: "Bainbridge Ferry",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            arrivalDeparture: arrival,
+            destinationStop: nil
+        ))
+        let row = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [arrival],
+            highlightedTripIDs: []
+        )
+
+        #expect(row.routeBadgeName == "Seattle - Bainbridge Island")
+        let fitted = hostCards(rows: [row]).sizeThatFits(in: CGSize(width: 390, height: 600))
+        #expect(fitted.height > 0)
+    }
 }

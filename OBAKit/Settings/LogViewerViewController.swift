@@ -14,6 +14,7 @@ import OBAKitCore
 class LogViewerViewController: UIViewController, AppContext {
 
     let application: Application
+    private let diagnosticsStore: MetricKitDiagnosticsStore
 
     // MARK: - UI Elements
 
@@ -36,8 +37,9 @@ class LogViewerViewController: UIViewController, AppContext {
 
     // MARK: - Init
 
-    init(application: Application) {
+    init(application: Application, diagnosticsStore: MetricKitDiagnosticsStore = .shared) {
         self.application = application
+        self.diagnosticsStore = diagnosticsStore
         super.init(nibName: nil, bundle: nil)
 
         title = OBALoc("log_viewer_controller.title", value: "Logs", comment: "Title of the Logs viewer controller")
@@ -108,9 +110,10 @@ class LogViewerViewController: UIViewController, AppContext {
     }
 
     private func loadLogContentAsync() async -> String {
+        let store = diagnosticsStore
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                let content = Logger.combinedLogContent()
+                let content = store.combinedLogAndDiagnosticsText(logs: Logger.combinedLogContent())
                 continuation.resume(returning: content)
             }
         }
@@ -118,10 +121,34 @@ class LogViewerViewController: UIViewController, AppContext {
 
     // MARK: - Actions
 
-    @objc private func shareLogs() {
+    func makeExportItems() -> [URL] {
+        var items: [URL] = []
         let logContent = Logger.combinedLogContent()
+        if !logContent.isEmpty {
+            let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("app-logs.txt")
+            do {
+                try logContent.write(to: tmpURL, atomically: true, encoding: .utf8)
+                items.append(tmpURL)
+            } catch {
+                Logger.error("Failed to write logs to temp file: \(error)")
+            }
+        }
 
-        guard !logContent.isEmpty else {
+        do {
+            if let diagnosticsURL = try diagnosticsStore.writeExportFile() {
+                items.append(diagnosticsURL)
+            }
+        } catch {
+            Logger.error("Failed to write MetricKit diagnostics to temp file: \(error)")
+        }
+
+        return items
+    }
+
+    @objc private func shareLogs() {
+        let items = makeExportItems()
+
+        guard !items.isEmpty else {
             let alert = UIAlertController(
                 title: OBALoc(
                     "log_viewer_controller.no_logs_to_share.title",
@@ -140,16 +167,8 @@ class LogViewerViewController: UIViewController, AppContext {
             return
         }
 
-        let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("app-logs.txt")
-        do {
-            try logContent.write(to: tmpURL, atomically: true, encoding: .utf8)
-        } catch {
-            Logger.error("Failed to write logs to temp file: \(error)")
-            return
-        }
-
         let activityVC = UIActivityViewController(
-            activityItems: [tmpURL],
+            activityItems: items,
             applicationActivities: nil
         )
 

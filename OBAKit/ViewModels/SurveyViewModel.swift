@@ -216,14 +216,17 @@ final class SurveyViewModel {
                     return
                 }
 
-                // Match `SurveyCardState.pendingAnswer`: an unanswered (or whitespace-only)
-                // optional opening `.text` question submits an empty string instead of
-                // tripping `.malformedSurveyData` after validation already passed.
+                // Match `SurveyCardState.pendingAnswer`: an unanswered optional opening
+                // `.text` or `.checkbox` question submits an empty value (`""` / `"[]"`)
+                // instead of tripping `.malformedSurveyData` after validation already passed.
                 let heroResponse: SurveyQuestionResponse
                 if let explicitResponse = validatedResponses.first(where: { $0.questionId == heroQuestion.id }) {
                     heroResponse = explicitResponse
                 } else if heroQuestion.content.type == .text && !heroQuestion.required {
                     heroResponse = SurveyService.createQuestionResponse(question: heroQuestion, answer: "")
+                } else if heroQuestion.content.type == .checkbox && !heroQuestion.required {
+                    let emptySelections = try SurveyService.formatCheckboxAnswer([])
+                    heroResponse = SurveyService.createQuestionResponse(question: heroQuestion, answer: emptySelections)
                 } else {
                     submissionResultSubject.send(.failure(.malformedSurveyData))
                     return
@@ -262,9 +265,10 @@ final class SurveyViewModel {
         let answeredQuestionIDs = Set(responses.map { $0.questionId })
         return questionsToShow
             // External-survey questions are answered out-of-app (tapping "Open
-            // Survey" launches the URL and dismisses this form), so they can
-            // never be satisfied in-form. Exclude them from required checks.
-            .filter { $0.required && $0.content.type != .externalSurvey }
+            // Survey" launches the URL and dismisses this form), and informational
+            // `.label` rows render plain text with no input control; exclude both
+            // from required checks so they cannot block submission indefinitely.
+            .filter { $0.required && $0.content.type != .externalSurvey && $0.content.type != .label }
             .allSatisfy { answeredQuestionIDs.contains($0.id) }
     }
 }

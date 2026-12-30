@@ -8,7 +8,9 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -58,6 +60,17 @@ struct StopPageToolbarAccessibilityTests {
     }
 
     // MARK: - Stable Labels
+
+    /// The glyph's height at `size`, its slot included.
+    private func glyphHeight(at size: DynamicTypeSize) -> CGFloat {
+        let glyph = StopPageToolbar.glyph("arrow.clockwise").environment(\.dynamicTypeSize, size)
+        return UIHostingController(rootView: glyph).sizeThatFits(in: CGSize(width: 200, height: 400)).height
+    }
+
+    @Test func `Toolbar glyphs grow with text up to xxxLarge and no further`() {
+        #expect(glyphHeight(at: .xxxLarge) > glyphHeight(at: .large))
+        #expect(glyphHeight(at: .accessibility5) == glyphHeight(at: .xxxLarge))
+    }
 
     @Test func `Toolbar items expose stable accessibility labels`() {
         #expect(StopPageToolbar.refreshAccessibilityLabel == Strings.refresh)

@@ -133,29 +133,29 @@ class SearchInteractor: NSObject {
     var cachedStopLookupDebounce: Duration = SearchInteractor.cachedStopDebounceInterval
 
     /// Runs the cached stop lookup off the main actor. This exists for tests, which replace it to hold a lookup.
-    var cachedStopLookup: @Sendable (StopCacheRepository, String, Int, CLLocation?, Int) -> [Stop] = { repository, query, regionID, referenceLocation, limit in
-        SearchInteractor.searchCachedStops(in: repository, query: query, regionID: regionID, near: referenceLocation, limit: limit)
-    }
+    var cachedStopLookup: @Sendable (StopCacheRepository, String, Int, CLLocation?, Int) -> [Stop]
 
     nonisolated static func searchCachedStops(
         in repository: StopCacheRepository,
         query: String,
         regionID: Int,
+        acronyms: StopSearchAcronyms = .none,
         near referenceLocation: CLLocation?,
         limit: Int
     ) -> [Stop] {
         let codeMatches = repository.stops(codePrefix: query, regionId: regionID, limit: limit)
         guard codeMatches.count < limit else { return codeMatches }
 
-        let nameMatches = repository.stops(
-            matchingName: query,
+        let fuzzyMatches = repository.searchStopsMatching(
+            query,
             regionId: regionID,
-            near: referenceLocation,
+            acronyms: acronyms,
+            around: referenceLocation?.coordinate,
             limit: limit
         )
         var seen = Set(codeMatches.map(\.id))
         var combined = codeMatches
-        for stop in nameMatches where seen.insert(stop.id).inserted {
+        for stop in fuzzyMatches where seen.insert(stop.id).inserted {
             combined.append(stop)
             if combined.count == limit { break }
         }
@@ -172,6 +172,18 @@ class SearchInteractor: NSObject {
         self.application = application
         self.userDataStore = application.userDataStore
         self.delegate = delegate
+
+        let acronyms = application.config.stopSearchAcronyms
+        self.cachedStopLookup = { repository, query, regionID, referenceLocation, limit in
+            SearchInteractor.searchCachedStops(
+                in: repository,
+                query: query,
+                regionID: regionID,
+                acronyms: acronyms[regionID] ?? .none,
+                near: referenceLocation,
+                limit: limit
+            )
+        }
     }
 
     // MARK: - Deinit

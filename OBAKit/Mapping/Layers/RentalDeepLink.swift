@@ -107,7 +107,7 @@ enum RentalDeepLink {
 
     // MARK: - Feed URI hardening
 
-    /// Schemes a feed-published `rental_uris.ios` may not use.
+    /// Schemes a feed-published URI (`rental_uris.ios` or `rentalNetwork.url`) may not use.
     ///
     /// The feed is third-party data, and the button reads "Open in <operator>": a
     /// `tel:` or `facetime:` URI would place a call, `sms:`/`mailto:` would compose
@@ -137,7 +137,9 @@ enum RentalDeepLink {
     static func target(for rental: VehicleRental) -> Target? {
         let network = rental.rentalNetwork
         let operatorName = network?.displayName
-        let webURL = network?.url.flatMap(URL.init(string:))
+        let webURL = network?.url
+            .flatMap(URL.init(string:))
+            .flatMap { isAcceptableFeedURL($0) ? $0 : nil }
         let appStoreID = network.flatMap { appStoreID(forNetworkID: $0.networkId) }
 
         // 1. Feed data wins, network block or not: the pre-synthesis behaviour

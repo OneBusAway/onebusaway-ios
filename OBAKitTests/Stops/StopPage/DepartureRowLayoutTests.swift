@@ -79,24 +79,43 @@ final class DepartureRowLayoutTests {
     /// stray value in the host's standard defaults out of the measurements.
     private let defaults = UserDefaults(suiteName: "DepartureRowLayoutTests-\(UUID().uuidString)")!
 
-    private func row(_ departure: ArrivalDeparture, canAlarm: Bool, width: CGFloat) -> some View {
+    private func row(
+        _ departure: ArrivalDeparture,
+        canAlarm: Bool,
+        clampsHeadsign: Bool,
+        width: CGFloat,
+        dynamicTypeSize: DynamicTypeSize
+    ) -> some View {
         DepartureRowView(
             departure: departure,
             status: DepartureStatus(arrivalDeparture: departure),
             hasAlarm: false,
             canAlarm: canAlarm,
             onAlarmToggle: {},
+            clampsHeadsign: clampsHeadsign,
             onTap: {}
         )
         .frame(width: width)
         .defaultAppStorage(defaults)
         .environment(\.obaFormatters, formatters)
-        .environment(\.dynamicTypeSize, .large)
+        .environment(\.dynamicTypeSize, dynamicTypeSize)
     }
 
     /// The row's height when laid out at the sheet's content width.
-    private func height(_ departure: ArrivalDeparture, canAlarm: Bool = true, width: CGFloat = rowWidth) -> CGFloat {
-        let host = UIHostingController(rootView: row(departure, canAlarm: canAlarm, width: width))
+    private func height(
+        _ departure: ArrivalDeparture,
+        canAlarm: Bool = true,
+        clampsHeadsign: Bool = true,
+        width: CGFloat = rowWidth,
+        dynamicTypeSize: DynamicTypeSize = .large
+    ) -> CGFloat {
+        let host = UIHostingController(rootView: row(
+            departure,
+            canAlarm: canAlarm,
+            clampsHeadsign: clampsHeadsign,
+            width: width,
+            dynamicTypeSize: dynamicTypeSize
+        ))
         return host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
     }
 
@@ -123,6 +142,21 @@ final class DepartureRowLayoutTests {
         let extra = height(twoLines) - height(oneLine)
         #expect(extra > 0, "The long headsign no longer wraps at the sheet's width; pick a longer one.")
         #expect(extra <= 24, "A second headsign line added more than a line of headline text.")
+    }
+
+    /// Two lines at an accessibility size hold a word or two, so every long
+    /// destination would end the same way: the clamp gives way there, and
+    /// holds below them.
+    @Test func `The headsign clamp holds below the accessibility sizes and gives way at them`() throws {
+        let departure = try makeDeparture(headsign: "Lynnwood City Center Station via Northgate, Shoreline South and Mountlake Terrace")
+
+        let clamped = height(departure)
+        let unclamped = height(departure, clampsHeadsign: false)
+        #expect(clamped < unclamped, "The headsign fits in two lines at the default size; pick a longer one.")
+
+        let clampedAX = height(departure, dynamicTypeSize: .accessibility3)
+        let unclampedAX = height(departure, clampsHeadsign: false, dynamicTypeSize: .accessibility3)
+        #expect(clampedAX == unclampedAX, "The headsign was cut to two lines at an accessibility size.")
     }
 
     @Test func `Occupancy shares the status line when it fits`() throws {

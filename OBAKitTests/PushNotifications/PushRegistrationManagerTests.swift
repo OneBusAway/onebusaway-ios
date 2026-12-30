@@ -657,6 +657,57 @@ final class PushRegistrationManagerTests: OBATestCase {
         #expect(registrationCalls == ["POST 1", "DELETE 1", "POST 2"])
     }
 
+    /// Even when no second `registerIfNeeded()` arrives before the in-flight POST finishes,
+    /// queueing a removal for the departed region must schedule another pass so the DELETE
+    /// is sent immediately rather than stranded until a future trigger.
+    @Test(.timeLimit(.minutes(1)))
+    func `A mid-flight region switch sends delete without waiting for another trigger`() async {
+        mockRegistrationResponse()
+        mockRemovalResponse()
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+
+        let gate = GatedDataLoader(dataLoader) { $0.httpMethod == "POST" }
+        currentService = makeService(regionID: 1, dataLoader: gate)
+        let pass = Task { await manager.registerIfNeeded() }
+        await gate.waitForRequest()
+
+        switchRegion(manager, to: 2, service: makeService(regionID: 2, dataLoader: gate))
+        gate.releaseRequest()
+        await pass.value
+
+        #expect(registrationCalls == ["POST 1", "DELETE 1", "POST 2"])
+    }
+
+    /// Clearing the active region to `nil` (e.g. deleting a custom region) while a POST is
+    /// in flight must delete that registration and not persist it in dedupe state.
+    @Test(.timeLimit(.minutes(1)))
+    func `Clearing the region to nil mid-POST deletes the registration and does not persist it`() async {
+        mockRegistrationResponse()
+        mockRemovalResponse()
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+
+        let gate = GatedDataLoader(dataLoader) { $0.httpMethod == "POST" }
+        currentService = makeService(regionID: 1, dataLoader: gate)
+        let pass = Task { await manager.registerIfNeeded() }
+        await gate.waitForRequest()
+
+        controls.currentRegionID = nil
+        currentService = nil
+        gate.releaseRequest()
+        await pass.value
+
+        #expect(registrationCalls == ["POST 1", "DELETE 1"])
+
+        // Returning to region 1 must re-register rather than deduping against the cleared region.
+        controls.currentRegionID = 1
+        currentService = makeService(regionID: 1)
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 1", "DELETE 1", "POST 1"])
+    }
+
     /// Server rejections reach the injected error reporter (Crashlytics in production);
     /// registrations are the server's only audience source, so fleet-wide failures must
     /// be observable somewhere.

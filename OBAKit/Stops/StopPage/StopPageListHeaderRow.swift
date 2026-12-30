@@ -46,7 +46,9 @@ struct StopPageModeToggle: View {
             segment(.time, title: OBALoc("stop_page.mode.time", value: "Time", comment: "Stop page mode toggle: flat time-sorted list"))
             segment(.route, title: OBALoc("stop_page.mode.route", value: "Route", comment: "Stop page mode toggle: grouped by route"))
         }
-        .padding(3)
+        // Sideways only: the rim's top and bottom are inside each segment, so
+        // they count toward its touch target. See `segment(_:title:)`.
+        .padding(.horizontal, 3)
         .modifier(GlassContainerBackground(usesCapsule: !isAccessibilitySize))
         .frame(maxWidth: isAccessibilitySize ? .infinity : nil)
     }
@@ -60,7 +62,9 @@ struct StopPageModeToggle: View {
             Text(title)
                 .font(.subheadline.weight(mode == value ? .bold : .semibold))
                 .foregroundStyle(mode == value ? Color.primary : Color.secondary)
-                .lineLimit(1)
+                // One line beside the Past control; at accessibility sizes the
+                // segment has the row to itself, and wraps rather than truncating.
+                .lineLimit(isAccessibilitySize ? nil : 1)
                 // The label reports its full width no matter what the row proposes,
                 // so a segment can never answer a tight proposal by truncating to
                 // "Ro…". When the row genuinely can't hold both controls side by
@@ -70,13 +74,13 @@ struct StopPageModeToggle: View {
                 // Only where that fallback exists. The accessibility branch bypasses
                 // `ViewThatFits` entirely, and the segments there already get the
                 // whole row's width from the `maxWidth: .infinity` below, so
-                // fixing the size would buy nothing and would take away truncation
-                // as the last resort for an over-long localization.
+                // fixing the size would buy nothing and would stop an over-long
+                // localization from wrapping.
                 .fixedSize(horizontal: !isAccessibilitySize, vertical: false)
                 // A floor rather than a fixed width, so the two segments come out
                 // near-equal (the HIG's "keep segment size consistent") without
                 // clipping a longer localization of either noun.
-                .frame(minWidth: isAccessibilitySize ? nil : 76, maxWidth: isAccessibilitySize ? .infinity : nil, minHeight: 34)
+                .frame(minWidth: isAccessibilitySize ? nil : 76, maxWidth: isAccessibilitySize ? .infinity : nil, minHeight: Self.pillHeight)
                 .padding(.horizontal, isAccessibilitySize ? 0 : 6)
                 .background {
                     if mode == value {
@@ -86,11 +90,22 @@ struct StopPageModeToggle: View {
                             .matchedGeometryEffect(id: "selectedSegment", in: selectionNamespace)
                     }
                 }
-                .contentShape(selectionShape)
+                // The container's rim above and below the pill, inside the segment
+                // rather than around the whole toggle, so a tap there selects it:
+                // a 38pt pill becomes a 44pt target (HIG) without the toggle growing
+                // past 44pt.
+                .padding(.vertical, Self.rimWidth)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(mode == value ? [.isButton, .isSelected] : [.isButton])
     }
+
+    /// The container's inset around the selected pill.
+    static let rimWidth: CGFloat = 3
+    /// The selected pill's height: with the rim above and below it, the HIG's
+    /// 44pt minimum touch target.
+    static let pillHeight = GlassCircleMetrics.minimumTouchTarget - 2 * rimWidth
 
     /// Capsule segments inside the capsule container; rounded rectangles when
     /// the segments stack (a capsule around a multi-line label reads poorly).
@@ -202,17 +217,21 @@ struct StopPageListHeaderRow: View {
                     .accessibilityHidden(true) // decorative; the label carries the state
                 Text(Self.pastToggleTitle(count: pastCount, showPast: showPast))
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
                     // Same reason as the toggle's segments: the count and the verb
                     // are the whole message, so the row grows or wraps rather than
-                    // clipping either.
-                    .fixedSize(horizontal: true, vertical: false)
+                    // clipping either. At accessibility sizes the button has a line
+                    // of its own, and wraps within it rather than running off the
+                    // screen.
+                    .lineLimit(isAccessibilitySize ? nil : 1)
+                    .fixedSize(horizontal: !isAccessibilitySize, vertical: false)
             }
             .foregroundStyle(Color(uiColor: .label))
             .padding(.horizontal, 12)
             .frame(minHeight: 34)
             .background(Color(uiColor: .secondarySystemFill), in: Capsule())
-            .contentShape(Capsule())
+            // A 44pt target (HIG) around the 34pt capsule, which keeps its size.
+            .frame(minHeight: GlassCircleMetrics.minimumTouchTarget)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // The visible "3 earlier" is a glanceable token; spoken aloud it needs to

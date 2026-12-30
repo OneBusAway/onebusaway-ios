@@ -23,8 +23,8 @@ final class NearbyRouteDirectionsTests: OBATestCase {
 
     private let arrivalsPath = "/api/where/arrivals-and-departures-for-stop"
 
-    /// Route 10 in both directions: three "Capitol Hill Via 15th Ave E"
-    /// (direction 0), two "Downtown Seattle" (direction 1).
+    /// Route 10 at a terminal: three drop-offs from Capitol Hill (direction 0)
+    /// and two boardable trips toward Downtown Seattle (direction 1).
     private let galerFixture = "arrivals_and_departures_for_stop_15th-galer.json"
     /// Routes 30 (direction 1) and 65 (direction 0), two departures each.
     private let routes30And65Fixture = "arrivals_and_departures_for_stop_1_10020.json"
@@ -35,12 +35,20 @@ final class NearbyRouteDirectionsTests: OBATestCase {
     // MARK: - Helpers
 
     /// Decodes an arrivals payload through the real service, so trips and
-    /// routes are resolved from references exactly as in the app.
-    private func arrivals(fixture: String, editing edit: ((inout [String: Any]) throws -> Void)? = nil) async throws -> [ArrivalDeparture] {
+    /// routes are resolved from references exactly as in the app. Grouping
+    /// fixtures allow boarding by default so both directions can be tested.
+    private func arrivals(
+        fixture: String,
+        allowBoarding: Bool = true,
+        editing edit: ((inout [String: Any]) throws -> Void)? = nil
+    ) async throws -> [ArrivalDeparture] {
         var data = Fixtures.loadData(file: fixture)
-        if let edit {
+        if allowBoarding || edit != nil {
             var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-            try edit(&json)
+            if allowBoarding {
+                try Self.editArrivals(&json) { _, visit in visit["departureEnabled"] = true }
+            }
+            try edit?(&json)
             data = try JSONSerialization.data(withJSONObject: json)
         }
         let dataLoader = MockDataLoader(testName: name)
@@ -141,6 +149,24 @@ final class NearbyRouteDirectionsTests: OBATestCase {
             #expect(direction.stops.map(\.stop.id) == [near.id, far.id])
             #expect(direction.stops[0].distance < direction.stops[1].distance)
         }
+    }
+
+    @Test func `Nearby routes skip stops that only allow alighting`() async throws {
+        let stops = try stopsByDistance()
+        let near = stops[0], far = stops[5]
+        let dropOffs = try await arrivals(fixture: galerFixture, allowBoarding: false).filter { !$0.departureEnabled }
+        #expect(!dropOffs.isEmpty)
+        let boardable = try await arrivals(fixture: galerFixture)
+
+        let directions = NearbyRouteDirections.group(
+            stops: [near, far],
+            arrivalsByStop: [near.id: dropOffs, far.id: boardable],
+            origin: origin
+        )
+
+        #expect(directions.count == 2)
+        #expect(directions.allSatisfy { $0.stops.map(\.id) == [far.id] })
+        #expect(directions.allSatisfy { $0.nearestStop.departures.allSatisfy(\.departureEnabled) })
     }
 
     @Test func `Cards are ordered by their nearest stop's distance`() async throws {

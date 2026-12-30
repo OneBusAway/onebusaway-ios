@@ -25,11 +25,12 @@ extension WatchSessionBridge: BookmarkWatchSyncBridge {}
 /// Observes bookmark and region changes in the iOS app and transmits the trimmed
 /// `WatchSyncPayload` to paired Apple Watches via `WatchSessionBridge`.
 @MainActor
-public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate {
+public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate, AgencyAlertsDelegate {
     public typealias TransportHandler = @MainActor (WatchSyncPayload) throws -> Void
 
     private let userDataStore: UserDataStore
     private let regionsService: RegionsService
+    private let alertsStore: AgencyAlertsStore?
     private let bridge: any BookmarkWatchSyncBridge
     private let userDefaults: UserDefaults
     private let debounceInterval: Duration
@@ -72,6 +73,7 @@ public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate {
     public init(
         userDataStore: UserDataStore,
         regionsService: RegionsService,
+        alertsStore: AgencyAlertsStore? = nil,
         bridge: any BookmarkWatchSyncBridge = WatchSessionBridge.shared,
         userDefaults: UserDefaults = .standard,
         epochDirectory: URL? = BookmarkWatchSyncSender.defaultEpochDirectory,
@@ -82,6 +84,7 @@ public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate {
     ) {
         self.userDataStore = userDataStore
         self.regionsService = regionsService
+        self.alertsStore = alertsStore
         self.bridge = bridge
         self.userDefaults = userDefaults
         self.debounceInterval = debounceInterval
@@ -120,6 +123,7 @@ public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate {
         )
 
         regionsService.addDelegate(self)
+        alertsStore?.addDelegate(self)
         bridge.activate()
 
         if bridge.canSendToWatch {
@@ -234,7 +238,8 @@ public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate {
             epoch: epoch,
             bookmarks: payload.bookmarks,
             groups: payload.groups,
-            region: payload.region
+            region: payload.region,
+            alerts: payload.alerts
         )
     }
 
@@ -254,12 +259,23 @@ public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate {
         let ungrouped = userDataStore.bookmarksInGroup(nil)
         orderedBookmarks.append(contentsOf: ungrouped.map { WatchBookmark(bookmark: $0) })
 
+        let currentRegion = regionsService.currentRegion
+        let alertMatchingBookmarks = currentRegion.map { region in
+            orderedBookmarks.filter { Int($0.regionIdentifier) == region.regionIdentifier }
+        } ?? orderedBookmarks
+
+        let alerts = WatchServiceAlert.compactSummaries(
+            from: alertsStore?.agencyAlerts ?? [],
+            matching: alertMatchingBookmarks
+        )
+
         return try? WatchSyncPayload(
             sequenceNumber: sequenceNumber,
             epoch: epoch,
             bookmarks: orderedBookmarks,
             groups: groups.map { WatchBookmarkGroup(group: $0) },
-            region: regionsService.currentRegion
+            region: currentRegion,
+            alerts: alerts
         )
     }
 
@@ -299,6 +315,12 @@ public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate {
     }
 
     public func regionsService(_ service: RegionsService, updatedCustomRegions regions: [Region]) {
+        scheduleSync()
+    }
+
+    // MARK: - AgencyAlertsDelegate
+
+    public func agencyAlertsUpdated() {
         scheduleSync()
     }
 }

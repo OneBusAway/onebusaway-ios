@@ -338,11 +338,13 @@ struct StopPageView: View {
     /// auto-refresh, which runs through `viewModel.refresh()` and would
     /// interrupt whatever VoiceOver is reading four times a minute.
     ///
-    /// Synchronization lives in `StopViewModel`: if auto-refresh is already in
-    /// flight when the rider pulls to refresh, this awaits the same network
-    /// request and announces once when new departures land; if multiple rider
-    /// refreshes overlap or a fetch fails, at most one uncancelled caller receives
-    /// `true` from `refreshFromUserAction()`.
+    /// Every successful rider-initiated refresh announces ``refreshedAnnouncement``
+    /// so VoiceOver always confirms completion, including on back-to-back manual
+    /// refreshes. Synchronization lives in `StopViewModel`: if auto-refresh is
+    /// already in flight when the rider pulls to refresh, this awaits the same
+    /// network request and announces once when new departures land; if multiple
+    /// rider refreshes overlap or a fetch fails, at most one uncancelled caller
+    /// receives `true` from `refreshFromUserAction()`.
     static func refreshAndAnnounce(
         viewModel: StopViewModel,
         announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
@@ -545,6 +547,9 @@ struct StopPageFooterSection: View {
     let attribution: String
     let onLoadMore: () -> Void
 
+    /// The glyph's slot grows with the glyph, so it never overflows the slot.
+    @ScaledMetric(relativeTo: .footnote) private var glyphSlotSize: CGFloat = 16
+
     var body: some View {
         Section {
             if showLoadMore {
@@ -561,7 +566,7 @@ struct StopPageFooterSection: View {
                                     .font(.footnote.weight(.bold))
                             }
                         }
-                        .frame(width: 16, height: 16)
+                        .frame(width: glyphSlotSize, height: glyphSlotSize)
                         Text(OBALoc("stop_page.load_more", value: "Load more", comment: "Extends the departure time window"))
                             .font(.subheadline.weight(.semibold))
                     }

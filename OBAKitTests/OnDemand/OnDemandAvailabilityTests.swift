@@ -1137,4 +1137,170 @@ final class OnDemandAvailabilityTests: OBATestCase {
         let result = availability(service, at: instant("2026-03-10T16:30:00Z"))
         #expect(result.status == .opensAt(instant("2026-03-10T17:00:00Z")))
     }
+
+    @Test func `Spring-forward DST window anchored before midnight stays openNow after opening time`() throws {
+        let timedSunday = try alexandria { json in
+            var body = json["data"] as! [String: Any]
+            var entry = body["entry"] as! [String: Any]
+            let sundayRuleTemplate = (entry["rules"] as! [[String: Any]])[1]
+            var sundayRule = sundayRuleTemplate
+            sundayRule["startPickupTime"] = "00:00:00"
+            sundayRule["endPickupTime"] = "03:00:00"
+            sundayRule["pickupBookingRuleId"] = NSNull()
+            sundayRule["dropOffBookingRuleId"] = NSNull()
+            entry["rules"] = [sundayRule]
+            body["entry"] = entry
+            json["data"] = body
+        }
+
+        // Saturday March 7 2026 22:59 PST (before Sunday's noon-12h anchor at 23:00 PST).
+        let beforeOpening = availability(timedSunday, at: instant("2026-03-08T06:59:00Z"))
+        #expect(!beforeOpening.runningNow)
+        #expect(beforeOpening.status == .opensAt(instant("2026-03-08T07:00:00Z")))
+
+        // Saturday March 7 2026 23:30 PST: Sunday's window already opened at 23:00 PST
+        // and runs until Sunday 03:00 PDT (10:00Z).
+        let whileRunning = availability(timedSunday, at: instant("2026-03-08T07:30:00Z"))
+        #expect(whileRunning.runningNow)
+        #expect(whileRunning.bookableNow)
+        #expect(whileRunning.status == .openNow(until: instant("2026-03-08T10:00:00Z")))
+
+        // All-day rules (both pickup times nil) remain anchored at civil midnight (08:00Z).
+        let allDaySunday = try alexandria { json in
+            var body = json["data"] as! [String: Any]
+            var entry = body["entry"] as! [String: Any]
+            let sundayRuleTemplate = (entry["rules"] as! [[String: Any]])[1]
+            var sundayRule = sundayRuleTemplate
+            sundayRule["startPickupTime"] = nil
+            sundayRule["endPickupTime"] = nil
+            sundayRule["pickupBookingRuleId"] = NSNull()
+            sundayRule["dropOffBookingRuleId"] = NSNull()
+            entry["rules"] = [sundayRule]
+            body["entry"] = entry
+            json["data"] = body
+        }
+        let allDayBeforeMidnight = availability(allDaySunday, at: instant("2026-03-08T07:30:00Z"))
+        #expect(!allDayBeforeMidnight.runningNow)
+        #expect(allDayBeforeMidnight.status == .opensAt(instant("2026-03-08T08:00:00Z")))
+    }
+
+    @Test func `Overnight no-notice ride stays openNow with noNoticeNeeded when next day uses advance booking`() throws {
+        let advanceRule: [String: Any] = [
+            "id": "next_day_advance",
+            "bookingType": 2,
+            "priorNoticeLastDay": 1,
+            "priorNoticeLastTime": "18:00:00"
+        ]
+        let service = try alexandria { json in
+            self.rewriteReferences(&json, "agencies") { agency in
+                agency["timezone"] = "UTC"
+            }
+            var body = json["data"] as! [String: Any]
+            var references = body["references"] as! [String: Any]
+            references["bookingRules"] = [advanceRule]
+            var calendars = references["calendars"] as! [[String: Any]]
+            var friCal = calendars[0]
+            friCal["id"] = "cal_fri"
+            friCal["startDate"] = "2026-03-13"
+            friCal["endDate"] = "2026-03-13"
+            friCal["days"] = ["fri"]
+            var satCal = calendars[1]
+            satCal["id"] = "cal_sat"
+            satCal["startDate"] = "2026-03-14"
+            satCal["endDate"] = "2026-03-21"
+            satCal["days"] = ["sat"]
+            references["calendars"] = [friCal, satCal]
+            body["references"] = references
+
+            var entry = body["entry"] as! [String: Any]
+            let templateRule = (entry["rules"] as! [[String: Any]])[0]
+            var fridayNight = templateRule
+            fridayNight["calendarIds"] = ["cal_fri"]
+            fridayNight["startPickupTime"] = "22:00:00"
+            fridayNight["endPickupTime"] = "26:00:00"
+            fridayNight["pickupBookingRuleId"] = NSNull()
+            fridayNight["dropOffBookingRuleId"] = NSNull()
+
+            var saturdayAdvance = templateRule
+            saturdayAdvance["calendarIds"] = ["cal_sat"]
+            saturdayAdvance["startPickupTime"] = "14:00:00"
+            saturdayAdvance["endPickupTime"] = "16:00:00"
+            saturdayAdvance["pickupBookingRuleId"] = "next_day_advance"
+            saturdayAdvance["dropOffBookingRuleId"] = "next_day_advance"
+
+            entry["rules"] = [fridayNight, saturdayAdvance]
+            body["entry"] = entry
+            json["data"] = body
+        }
+
+        // Saturday 01:00 UTC: Friday's 22:00–26:00 no-notice window is open until 02:00 UTC.
+        let overnight = availability(service, at: instant("2026-03-14T01:00:00Z"))
+        #expect(overnight.runningNow)
+        #expect(overnight.bookableNow)
+        #expect(overnight.bookingTier == .realTime)
+        #expect(overnight.tags == [.noNoticeNeeded])
+        #expect(overnight.status == .openNow(until: instant("2026-03-14T02:00:00Z")))
+
+        // Saturday 02:30 UTC: Friday's window ended; next week's Saturday advance rule applies.
+        let afterOvernight = availability(service, at: instant("2026-03-14T02:30:00Z"))
+        #expect(!afterOvernight.runningNow)
+        #expect(afterOvernight.bookingTier == .advance)
+        #expect(afterOvernight.tags == [.advanceBooking])
+    }
+
+    @Test func `Expired morning no-notice rule does not apply noNoticeNeeded to remaining same-day or advance rules`() throws {
+        let sameDayRule: [String: Any] = [
+            "id": "same_day_60m",
+            "bookingType": 1,
+            "priorNoticeDurationMin": 60
+        ]
+        let service = try alexandria { json in
+            self.rewriteReferences(&json, "agencies") { agency in
+                agency["timezone"] = "UTC"
+            }
+            var body = json["data"] as! [String: Any]
+            var references = body["references"] as! [String: Any]
+            references["bookingRules"] = [sameDayRule]
+            var calendars = references["calendars"] as! [[String: Any]]
+            var todayOnlyCal = calendars[0]
+            todayOnlyCal["id"] = "cal_tue_only"
+            todayOnlyCal["startDate"] = "2026-03-10"
+            todayOnlyCal["endDate"] = "2026-03-10"
+            todayOnlyCal["days"] = ["tue"]
+            var multiDayCal = calendars[1]
+            multiDayCal["id"] = "cal_multi"
+            multiDayCal["startDate"] = "2026-03-10"
+            multiDayCal["endDate"] = "2026-03-17"
+            multiDayCal["days"] = ["tue", "wed"]
+            references["calendars"] = [todayOnlyCal, multiDayCal]
+            body["references"] = references
+
+            var entry = body["entry"] as! [String: Any]
+            let templateRule = (entry["rules"] as! [[String: Any]])[0]
+            var morningExpired = templateRule
+            morningExpired["calendarIds"] = ["cal_tue_only"]
+            morningExpired["startPickupTime"] = "08:00:00"
+            morningExpired["endPickupTime"] = "09:00:00"
+            morningExpired["pickupBookingRuleId"] = NSNull()
+            morningExpired["dropOffBookingRuleId"] = NSNull()
+
+            var afternoonSameDay = templateRule
+            afternoonSameDay["calendarIds"] = ["cal_multi"]
+            afternoonSameDay["startPickupTime"] = "16:00:00"
+            afternoonSameDay["endPickupTime"] = "18:00:00"
+            afternoonSameDay["pickupBookingRuleId"] = "same_day_60m"
+            afternoonSameDay["dropOffBookingRuleId"] = "same_day_60m"
+
+            entry["rules"] = [morningExpired, afternoonSameDay]
+            body["entry"] = entry
+            json["data"] = body
+        }
+
+        // Tuesday 15:00 UTC: morning no-notice 08:00–09:00 is over; today's only remaining
+        // bookable service is the 16:00–18:00 same-day window.
+        let result = availability(service, at: instant("2026-03-10T15:00:00Z"))
+        #expect(result.bookingTier == .sameDay)
+        #expect(result.tags == [.sameDayBooking])
+        #expect(result.status == .opensAt(instant("2026-03-10T16:00:00Z")))
+    }
 }

@@ -125,8 +125,22 @@ open class CoreApplication: NSObject,
     /// Tracks overdue launch-fallback stop-cache pruning so `deinit` can cancel pending work.
     nonisolated(unsafe) private(set) var stopCacheFallbackPruneTask: Task<Void, Never>?
 
+    /// Monitors network path constraints for adaptive polling and stop-sync deferral.
+    public let networkPathPolicy: NetworkPathPolicy
+
+    /// Non-nil when this instance created `networkPathPolicy` and owns its monitor lifecycle.
+    nonisolated(unsafe) private let ownedNetworkPathPolicy: NetworkPathPolicy?
+
     public init(config: CoreAppConfig) {
         self.config = config
+        if let injected = config.networkPathPolicy {
+            self.networkPathPolicy = injected
+            self.ownedNetworkPathPolicy = nil
+        } else {
+            let owned = NetworkPathPolicy.live()
+            self.networkPathPolicy = owned
+            self.ownedNetworkPathPolicy = owned
+        }
 
         userDefaults = config.userDefaults
         userDefaultsStore = UserDefaultsStore(userDefaults: userDefaults)
@@ -152,6 +166,7 @@ open class CoreApplication: NSObject,
     deinit {
         regionsUpdateTask?.cancel()
         stopCacheFallbackPruneTask?.cancel()
+        ownedNetworkPathPolicy?.stopMonitoring()
     }
 
     /// This function reloads the REST API, Obaco Services, and Survey Services.
@@ -211,6 +226,32 @@ open class CoreApplication: NSObject,
     /// offline use; `nil` when this app doesn't save them.
     public var savedArrivals: SavedArrivalsStore? { config.savedArrivals }
 
+    /// Returns up to `limit` unique stop IDs in the active region (favorited bookmarks
+    /// first, then recent stops) for background arrivals prefetching.
+    func backgroundArrivalPrefetchStopIDs(limit: Int = 5) -> [StopID] {
+        guard limit > 0, let region = currentRegion else { return [] }
+        var seen = Set<StopID>()
+        var stopIDs: [StopID] = []
+        stopIDs.reserveCapacity(limit)
+
+        let favorites = userDataStore.bookmarks
+            .filter { $0.regionIdentifier == region.regionIdentifier && $0.isFavorite }
+            .sorted { lhs, rhs in
+                lhs.isPinned && !rhs.isPinned
+            }
+        for bookmark in favorites where seen.insert(bookmark.stopID).inserted {
+            stopIDs.append(bookmark.stopID)
+            if stopIDs.count == limit { return stopIDs }
+        }
+
+        for stop in userDataStore.recentStops(in: region) where seen.insert(stop.id).inserted {
+            stopIDs.append(stop.id)
+            if stopIDs.count == limit { return stopIDs }
+        }
+
+        return stopIDs
+    }
+
     // MARK: - Stop Cache
 
     /// The SQLite database for caching transit stops.
@@ -242,8 +283,13 @@ open class CoreApplication: NSObject,
     public func startRegionStopSync() {
         // Without a repository, `stopCacheDatabase` has already logged why.
         guard regionStopSyncScheduler == nil, let repository = stopCacheRepository else { return }
+        ownedNetworkPathPolicy?.startMonitoring()
         regionStopSyncScheduler = RegionStopSyncScheduler(
-            service: RegionStopSyncService(repository: repository, appVersion: config.appVersion),
+            service: RegionStopSyncService(
+                repository: repository,
+                appVersion: config.appVersion,
+                networkPathPolicy: networkPathPolicy
+            ),
             onStopsWritten: { [weak self] regionID in
                 await self?.regionStopSyncWroteStops(regionID: regionID)
             }
@@ -303,49 +349,29 @@ open class CoreApplication: NSObject,
     /// agencies-with-coverage lookup must not leave the *previous* region's
     /// zone stuck (and mis-badged) for the rest of the session.
     private func refreshFormattersTimeZone() {
-        guard userDefaultsStore.showRegionTimeZone else {
-            formatters.timeZone = .autoupdatingCurrent
-            return
-        }
-
-        // Reset before the async lookup so a nil/failed resolution can't leave
-        // the prior region's zone in place.
+        regionTimeZoneTask?.cancel()
+        regionTimeZoneTask = nil
         formatters.timeZone = .autoupdatingCurrent
 
-        // Capture the region this lookup is for. A later region change must not
-        // let this Task write A's zone after B has already taken over.
-        let regionIDAtStart = currentRegion?.regionIdentifier
+        guard userDefaultsStore.showRegionTimeZone, let apiService else { return }
 
-        Task {
-            // Setting may have been turned off while this request was in flight.
-            guard self.userDefaultsStore.showRegionTimeZone else {
-                self.formatters.timeZone = .autoupdatingCurrent
-                return
-            }
-            guard self.currentRegion?.regionIdentifier == regionIDAtStart else {
-                return
-            }
-            guard let apiService else { return }
+        regionTimeZoneTask = Task { [weak self] in
             do {
                 let agencies = try await apiService.getAgenciesWithCoverage().list
-                guard self.userDefaultsStore.showRegionTimeZone else {
-                    self.formatters.timeZone = .autoupdatingCurrent
-                    return
-                }
-                guard self.currentRegion?.regionIdentifier == regionIDAtStart else {
-                    return
-                }
+                guard let self, !Task.isCancelled else { return }
                 let identifiers = agencies.compactMap { $0.agency?.timeZone }
                 if let timeZone = TimeZone.preferredScheduleTimeZone(identifiers: identifiers) {
                     self.formatters.timeZone = timeZone
                 }
-                // else: leave the device-zone reset above in place
             } catch {
+                guard !Task.isCancelled else { return }
                 Logger.info("Unable to resolve region time zone from agencies-with-coverage: \(error)")
-                // Already reset to `.autoupdatingCurrent` above; keep it.
             }
         }
     }
+
+    /// The lookup for the latest schedule clock setting and API service.
+    private(set) var regionTimeZoneTask: Task<Void, Never>?
 
     // MARK: - Obaco
 

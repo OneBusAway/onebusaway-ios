@@ -15,5 +15,5 @@ The arrivals flow presents upcoming departures for a selected stop and refreshes
 
 ### Offline Resilience and Bookmarks
 
-- ``WatchBookmarksModel`` pairs synced watch bookmarks from `WatchBookmarkStore` with live arrival batches, falling back to saved departures and scheduled timetables persisted on the watch when the server is unreachable.
-- ``WatchBookmarksView`` groups bookmark rows into user-defined ``WatchBookmarkSection`` values using ``WatchBookmarkArrival`` models.
+- `WatchBookmarksModel` pairs synced watch bookmarks from `WatchBookmarkStore` with live arrival batches, falling back to saved departures and scheduled timetables persisted on the watch when the server is unreachable.
+- ``WatchBookmarksView`` groups bookmark rows into user-defined `WatchBookmarkSection` values using `WatchBookmarkArrival` models.

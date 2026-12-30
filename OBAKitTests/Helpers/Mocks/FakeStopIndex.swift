@@ -15,6 +15,7 @@ actor FakeStopIndex: StopEntityIndexing {
     enum Call: Equatable {
         case deleteAll
         case deleteAllFailed
+        case delete([String])
         case index([String], priority: Int)
         case indexFailed([String], priority: Int)
     }
@@ -71,6 +72,10 @@ actor FakeStopIndex: StopEntityIndexing {
             throw DeleteFailed()
         }
         log.append(.deleteAll)
+    }
+
+    func delete(identifiers: [String]) async throws {
+        log.append(.delete(identifiers))
     }
 
     func index(_ entities: [StopEntity], priority: Int) async throws {

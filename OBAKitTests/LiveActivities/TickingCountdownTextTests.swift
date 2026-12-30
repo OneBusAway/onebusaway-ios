@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import OSLog
 import SwiftUI
 import Testing
 @testable import OBAKitCore
@@ -25,9 +26,55 @@ struct TickingCountdownTextTests {
 
     // MARK: - Visible: "8m"
 
-    @Test func `The visible countdown uses a Foundation format style`() {
-        let style = TickingCountdownText.visibleFormat(locale: english)
-        #expect(String(reflecting: type(of: style)).hasPrefix("Foundation."))
+    @Test func `The ticking countdown uses a SwiftUI system format style`() {
+        let style = TickingCountdownText.tickingFormat(departure: departure, locale: english)
+        #expect(String(reflecting: type(of: style)).hasPrefix("SwiftUI."))
+    }
+
+    /// SwiftUI redraws a ticking `Text` at the instant its style says the text
+    /// next changes. Each must come within a minute, at the minute the static
+    /// snapshot changes too, so lit and dim screens agree.
+    @Test func `The countdown asks to be redrawn as each minute passes`() throws {
+        let style = TickingCountdownText.tickingFormat(departure: departure, locale: english)
+        var now = departure.addingTimeInterval(-510)
+        for _ in 0..<6 {
+            let next = try #require(style.discreteInput(after: now))
+            #expect(next > now && next.timeIntervalSince(now) <= 60)
+            let before = next.addingTimeInterval(-0.001), after = next.addingTimeInterval(0.001)
+            #expect(style.format(before) != style.format(after))
+            #expect(TickingCountdownText.snapshot(departure: departure, now: before, locale: english)
+                != TickingCountdownText.snapshot(departure: departure, now: after, locale: english))
+            now = after
+        }
+        #expect(TickingCountdownText.snapshot(departure: departure, now: now, locale: english) == "2m")
+    }
+
+    /// In the final minute, and after a departed bus stays on the card until
+    /// the next push, it reads 0 and asks for no more redraws.
+    @Test(arguments: [-30.0, 0, 90, 7200])
+    func `From the final minute on it reads 0 and stops`(offset: TimeInterval) {
+        let style = TickingCountdownText.tickingFormat(departure: departure, locale: english)
+        let now = departure.addingTimeInterval(offset)
+        #expect(String(style.format(now).characters).hasPrefix("0"))
+        #expect(style.discreteInput(after: now) == nil)
+    }
+
+    /// SwiftUI checks a ticking `Text`'s source against its style as it draws
+    /// it, and stops one whose next value the source can't give: the old
+    /// `.dateRange(endingAt:)` with `visibleFormat` froze at its first value.
+    @MainActor
+    @Test func `Drawn, the countdown can tick`() throws {
+        let start = Date()
+        let view = TickingCountdownText(departure: Date().addingTimeInterval(510), font: .title, color: .primary)
+        _ = try HostedRender(view, size: CGSize(width: 160, height: 60))
+        // Lets the fault, if any, reach the log store.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        let faults = try store.getEntries(
+            at: store.position(date: start),
+            matching: NSPredicate(format: "subsystem == 'com.apple.SwiftUI' AND composedMessage CONTAINS 'Misconfigured Text'")
+        )
+        #expect(Array(faults).isEmpty)
     }
 
     /// Truncates like the Stop page's `8m`, so the two agree.

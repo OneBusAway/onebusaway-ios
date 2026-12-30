@@ -26,7 +26,7 @@ class MapStatusView: UIView {
         /// Location services is disabled for this application.
         case locationServicesOff
 
-        /// Location services is enabled for this appliation.
+        /// Location services is enabled for this application.
         case locationServicesOn
 
         /// iOS 14+ Location services is enabled, but is set to imprecise location for this application.

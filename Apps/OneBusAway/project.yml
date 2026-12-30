@@ -78,6 +78,14 @@ targets:
           RESTServerAPIKey: org.onebusaway.iphone
           RegionsServerBaseAddress: https://regions.onebusaway.org
           RegionsServerAPIPath: /regions-v3.json
+          StopSearchAcronyms:
+            "1": # Puget Sound
+              cc: ["community college", "convention center"]
+              sccc: ["seattle central"]
+              seatac: ["sea-tac", "seattle tacoma", "airport"]
+              slc: ["south lake union"]
+              slu: ["south lake union"]
+              uw: ["university of washington", "u district"]
     settings:
       base:
         DEVELOPMENT_TEAM: 4ZQCMA634J

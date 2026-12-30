@@ -120,9 +120,11 @@ public struct OnDemandAvailability: Equatable, Sendable {
         let evaluator = BookingDeadlineEvaluator(timeZone: timeZone, calendars: service.calendars)
         let today = evaluator.serviceDate(for: now)
         let yesterday = evaluator.adding(days: -1, to: today)
+        let tomorrow = evaluator.adding(days: 1, to: today)
 
-        // Windows pass 24:00, so the previous service day is checked too.
-        let containing = windows(of: service, on: [yesterday, today], evaluator: evaluator).filter { $0.start <= now && now < $0.end }
+        // Windows pass 24:00 (`yesterday`), and on spring-forward DST eves
+        // `anchor(tomorrow)` falls one hour before local midnight (`tomorrow`).
+        let containing = windows(of: service, on: [yesterday, today, tomorrow], evaluator: evaluator).filter { $0.start <= now && now < $0.end }
         let runningNow = !containing.isEmpty
         let openContaining = containing.filter { isOpen(rule: $0.rule, on: $0.date, service: service, evaluator: evaluator, now: now) }
         let bookableNow = !openContaining.isEmpty
@@ -136,12 +138,22 @@ public struct OnDemandAvailability: Equatable, Sendable {
             )
             : nil
         let nextRunStart = runningNow ? nil : nextWindowStart(after: now, service: service, evaluator: evaluator, today: today)
-        let firstActiveDate = firstDateWithService(service: service, evaluator: evaluator, from: today)
-        let bookingTier = bookingTier(service: service, evaluator: evaluator, on: firstActiveDate)
         let bookable = service.rules.compactMap { rule in
             nextBookableServiceDate(rule: rule, service: service, evaluator: evaluator, yesterday: yesterday, now: now)
+                .map { (rule: rule, date: $0.date, cutoff: $0.cutoff) }
         }
         let nextBookable = bookable.map(\.date).min()
+        let firstActiveDate = firstDateWithService(service: service, evaluator: evaluator, from: today)
+        let bookingTier = bookingTier(
+            service: service,
+            evaluator: evaluator,
+            openContaining: openContaining,
+            bookable: bookable,
+            nextBookable: nextBookable,
+            firstActiveDate: firstActiveDate,
+            today: today,
+            now: now
+        )
         let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
 
         // A rule whose calendars the references do not carry has no service
@@ -397,18 +409,71 @@ public struct OnDemandAvailability: Equatable, Sendable {
         return found
     }
 
-    /// The least demanding pickup booking type among the rules active on the
-    /// next date with service. A null id counts as real-time; a dangling id is skipped.
-    private static func bookingTier(service: OnDemandService, evaluator: BookingDeadlineEvaluator, on date: ServiceDate?) -> BookingTier? {
-        guard let date else { return nil }
-        return service.rules
-            .filter { isActive($0, on: date, evaluator: evaluator) }
+    private static func bookingTier(
+        service: OnDemandService,
+        evaluator: BookingDeadlineEvaluator,
+        openContaining: [Window],
+        bookable: [(rule: AvailabilityRule, date: ServiceDate, cutoff: Date?)],
+        nextBookable: ServiceDate?,
+        firstActiveDate: ServiceDate?,
+        today: ServiceDate,
+        now: Date
+    ) -> BookingTier? {
+        if !openContaining.isEmpty {
+            return bookingTier(for: openContaining.map(\.rule), service: service)
+        }
+        if let nextBookable {
+            let rules = bookable.filter { $0.date == nextBookable }.map(\.rule)
+            return bookingTier(for: rules, service: service)
+        }
+        if let nextFutureDate = firstDateWithUpcomingWindow(service: service, evaluator: evaluator, from: today, now: now) {
+            let futureRules = service.rules.filter {
+                isActive($0, on: nextFutureDate, evaluator: evaluator)
+                    && window(of: $0, on: nextFutureDate, evaluator: evaluator).end > now
+            }
+            return bookingTier(for: futureRules, service: service)
+        }
+        return bookingTier(service: service, evaluator: evaluator, on: firstActiveDate)
+    }
+
+    private static func firstDateWithUpcomingWindow(
+        service: OnDemandService,
+        evaluator: BookingDeadlineEvaluator,
+        from today: ServiceDate,
+        now: Date
+    ) -> ServiceDate? {
+        for offset in 0...lookaheadDays {
+            let date = evaluator.adding(days: offset, to: today)
+            if service.rules.contains(where: {
+                isActive($0, on: date, evaluator: evaluator)
+                    && window(of: $0, on: date, evaluator: evaluator).end > now
+            }) {
+                return date
+            }
+        }
+        return nil
+    }
+
+    /// The least demanding pickup booking type among `rules`. A null id counts
+    /// as real-time; a dangling id is skipped.
+    private static func bookingTier(for rules: [AvailabilityRule], service: OnDemandService) -> BookingTier? {
+        rules
             .compactMap { rule -> BookingTier? in
                 guard let id = rule.pickupBookingRuleID else { return .realTime }
                 guard let bookingRule = service.bookingRule(id: id) else { return nil }
                 return BookingTier(rawValue: bookingRule.bookingType)
             }
             .min()
+    }
+
+    /// The least demanding pickup booking type among the rules active on the
+    /// given service date. A null id counts as real-time; a dangling id is skipped.
+    private static func bookingTier(service: OnDemandService, evaluator: BookingDeadlineEvaluator, on date: ServiceDate?) -> BookingTier? {
+        guard let date else { return nil }
+        return bookingTier(
+            for: service.rules.filter { isActive($0, on: date, evaluator: evaluator) },
+            service: service
+        )
     }
 
     private static func bookingState(
@@ -441,7 +506,10 @@ public struct OnDemandAvailability: Equatable, Sendable {
             case .bookBy(let cutoff, let travelDate): return .bookBy(deadline: cutoff, travelDate: travelDate)
             case .opensAt(let open): return .bookingOpens(open)
             case .closed: return .closed
-            case .noNoticeRequired, .unknown: return .unknown
+            case .noNoticeRequired, .unknown:
+                if runningNow && bookableNow { return .openNow(until: runningUntil) }
+                if let nextOpening, case .noNoticeRequired = resolution { return .opensAt(nextOpening) }
+                return .unknown
             }
         }
         if runningNow && bookableNow { return .openNow(until: runningUntil) }

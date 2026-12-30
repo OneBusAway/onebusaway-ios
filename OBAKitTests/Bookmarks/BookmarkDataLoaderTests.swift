@@ -116,8 +116,7 @@ final class BookmarkDataLoaderTests: OBATestCase {
 
     /// Builds real *trip* bookmarks — `isTripBookmark` requires a route short
     /// name, route id, and trip headsign, which only a decoded `ArrivalDeparture`
-    /// supplies. A bookmark that isn't a trip bookmark is skipped by the loader
-    /// without a request, which would silently zero out the counts below.
+    /// supplies.
     ///
     /// Each bookmark gets its **own stop**. The loader fetches a stop once
     /// however many bookmarks share it, so bookmarks at a single stop would
@@ -296,22 +295,6 @@ final class BookmarkDataLoaderTests: OBATestCase {
 
         #expect(loader.hasFetchedData(forStopID: arrivalDeparture.stopID))
         #expect(loader.dataForKey(tripKey).isEmpty)
-    }
-
-    /// A stop bookmark reserves a slot and never fetches; it must release it.
-    @Test @MainActor
-    func `A batch of only stop bookmarks completes without a request`() async throws {
-        let dataLoader = MockDataLoader(testName: name)
-        let application = buildApplication(queue: queue, dataLoader: dataLoader)
-        let stop = try #require(try Fixtures.loadSomeStops().first)
-        let stopBookmark = Bookmark(name: "Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
-
-        let loader = BookmarkDataLoader(application: application, delegate: RecordingDelegate(), bookmarkProvider: { [stopBookmark] }, autoRefreshes: false)
-
-        await loader.loadDataAndWait()
-
-        #expect(loader.isLoading == false)
-        #expect(loader.hasFetchedData(forStopID: stop.id) == false)
     }
 
     // MARK: - Destination Arrivals (#1080)
@@ -725,14 +708,15 @@ final class BookmarkDataLoaderTests: OBATestCase {
     /// `loadDataAndWait()` in the same main-actor turn must leave the waiter on
     /// the *second* batch. The first batch's deferred task must not release it
     /// early, and the wait must resolve only after the second batch drains.
-    @Test @MainActor
+    @Test(.timeLimit(.minutes(1))) @MainActor
     func `loadData then loadDataAndWait in the same turn waits for the second batch`() async throws {
         let (loader, gate, stopID) = try makeGatedLoader(autoRefreshes: false)
 
         loader.loadData()
-        // Release the gate from a separate task...
+        // Release the gate from a separate task, on the first request: the first
+        // batch is retired at once, so its own request may never be sent...
         let releaser = Task { @MainActor in
-            await gate.waitForRequests(count: 2)
+            await gate.waitForRequests(count: 1)
             gate.releaseAll()
         }
         // ...and `await` `loadDataAndWait()` *directly*, not inside `async let`

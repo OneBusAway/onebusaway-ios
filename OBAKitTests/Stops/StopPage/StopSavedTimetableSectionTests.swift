@@ -373,4 +373,48 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let withTimetable = try hostDeparturesSections(populatedContent)
         #expect(withTimetable.count == withoutTimetable.count + 1)
     }
+
+    @Test func `routeName uses Route displayName when shortName is blank`() throws {
+        let longNameRoute = try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+            "id": "95_73",
+            "agencyId": "95",
+            "shortName": "",
+            "longName": "Seattle - Bainbridge Island",
+            "type": 4
+        ])
+        let descriptionRoute = try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+            "id": "95_74",
+            "agencyId": "95",
+            "shortName": "",
+            "description": "Waterfront Shuttle",
+            "type": 3
+        ])
+        let now = Date()
+        let longNameDep = makeScheduledDeparture(
+            tripID: "t_ferry",
+            routeID: "95_73",
+            tripHeadsign: "Bainbridge",
+            route: longNameRoute,
+            date: now.addingTimeInterval(300)
+        )
+        let descriptionDep = makeScheduledDeparture(
+            tripID: "t_desc",
+            routeID: "95_74",
+            tripHeadsign: "Waterfront",
+            route: descriptionRoute,
+            date: now.addingTimeInterval(600)
+        )
+        let unresolvedDep = makeScheduledDeparture(
+            tripID: "t_unresolved",
+            routeID: "95_75",
+            tripHeadsign: "Downtown",
+            route: nil,
+            date: now.addingTimeInterval(900)
+        )
+
+        #expect(StopSavedTimetableSection.routeName(for: longNameDep) == "Seattle - Bainbridge Island")
+        #expect(StopSavedTimetableSection.routeName(for: descriptionDep) == "Waterfront Shuttle")
+        #expect(StopSavedTimetableSection.routeName(for: unresolvedDep) == "95_75")
+        #expect(try hostSection(departures: [longNameDep]).rowsPerSection == [1])
+    }
 }

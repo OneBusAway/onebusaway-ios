@@ -207,12 +207,6 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
 
     // MARK: - accessibilityValue(for:)
 
-    @Test func `accessibilityValue returns nil for stop bookmarks`() throws {
-        let stopBookmark = try makeStopBookmark()
-        let row = BookmarkRowViewModel(bookmark: stopBookmark, arrivalDepartures: [], highlightedTripIDs: [])
-        #expect(formatters.accessibilityValue(for: row) == nil)
-    }
-
     @Test func `accessibilityValue returns savedText with period when offline and no upcoming departures`() throws {
         let bookmark = try makeTripBookmark()
         let savedAt = Date()

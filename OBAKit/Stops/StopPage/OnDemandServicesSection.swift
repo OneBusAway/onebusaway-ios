@@ -17,6 +17,8 @@ struct OnDemandServicesSection: View {
     let services: [OnDemandService]
     let onSelect: (OnDemandService) -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     /// What the rows render; exposed so tests assert the projection without a host.
     var rows: [OnDemandServiceListing] {
         services.map(OnDemandServiceListing.init)
@@ -29,7 +31,9 @@ struct OnDemandServicesSection: View {
 
     var body: some View {
         StopPageTintedCard(tint: .accentColor) {
-            StopPageCardHeader(systemImage: "car.fill", title: Strings.onDemandSectionTitle, tint: .accentColor)
+            // `brandAccent` under the badge's white glyph, not the accent: the
+            // accent lightens in dark mode, where white on it is 2.8:1.
+            StopPageCardHeader(systemImage: "car.fill", title: Strings.onDemandSectionTitle, tint: Color(uiColor: ThemeColors.shared.brandAccent))
                 .accessibilityAddTraits(.isHeader)
             ForEach(rows) { row in
                 StopPageCardDivider()
@@ -45,7 +49,8 @@ struct OnDemandServicesSection: View {
             Text(row.title)
                 .font(.subheadline)
                 .foregroundStyle(.primary)
-                .lineLimit(2)
+                // No limit at accessibility sizes, where two lines hold a word or two.
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .multilineTextAlignment(.leading)
         }
     }

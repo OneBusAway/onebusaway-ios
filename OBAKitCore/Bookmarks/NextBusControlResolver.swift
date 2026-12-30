@@ -40,15 +40,15 @@ public enum NextBusControlResolver {
     /// groups sorted by `sortOrder`, bookmarks within each group sorted by `sortOrder`,
     /// then ungrouped bookmarks sorted by `sortOrder`.
     public static func orderedBookmarks(
-        from bookmarks: [Bookmark],
-        groups: [BookmarkGroup] = [],
+        from bookmarks: [BookmarkSnapshot],
+        groups: [BookmarkGroupSnapshot] = [],
         regionIdentifier: Int?
-    ) -> [Bookmark] {
+    ) -> [BookmarkSnapshot] {
         guard let regionIdentifier else { return [] }
         let regional = bookmarks.filter { $0.regionIdentifier == regionIdentifier }
         let sortedGroups = groups.sorted { $0.sortOrder < $1.sortOrder }
 
-        var ordered: [Bookmark] = []
+        var ordered: [BookmarkSnapshot] = []
         ordered.reserveCapacity(regional.count)
         var seenIDs = Set<UUID>()
 
@@ -76,21 +76,45 @@ public enum NextBusControlResolver {
         return ordered
     }
 
-    /// Picks the primary bookmark in `regionIdentifier`, prioritizing favorited bookmarks
-    /// in display order before falling back to the first displayed region bookmark.
-    public static func primaryBookmark(
+    public static func orderedBookmarks(
         from bookmarks: [Bookmark],
         groups: [BookmarkGroup] = [],
         regionIdentifier: Int?
-    ) -> Bookmark? {
+    ) -> [BookmarkSnapshot] {
+        orderedBookmarks(
+            from: bookmarks.map(BookmarkSnapshot.init),
+            groups: groups.map(BookmarkGroupSnapshot.init),
+            regionIdentifier: regionIdentifier
+        )
+    }
+
+    /// Picks the primary bookmark in `regionIdentifier`, prioritizing favorited bookmarks
+    /// in display order before falling back to the first displayed region bookmark.
+    public static func primaryBookmark(
+        from bookmarks: [BookmarkSnapshot],
+        groups: [BookmarkGroupSnapshot] = [],
+        regionIdentifier: Int?
+    ) -> BookmarkSnapshot? {
         let offered = orderedBookmarks(from: bookmarks, groups: groups, regionIdentifier: regionIdentifier)
         return offered.first(where: \.isFavorite) ?? offered.first
     }
 
+    public static func primaryBookmark(
+        from bookmarks: [Bookmark],
+        groups: [BookmarkGroup] = [],
+        regionIdentifier: Int?
+    ) -> BookmarkSnapshot? {
+        primaryBookmark(
+            from: bookmarks.map(BookmarkSnapshot.init),
+            groups: groups.map(BookmarkGroupSnapshot.init),
+            regionIdentifier: regionIdentifier
+        )
+    }
+
     /// Resolves the control's title and static subtitle from cached bookmarks only.
     public static func resolve(
-        bookmarks: [Bookmark],
-        groups: [BookmarkGroup] = [],
+        bookmarks: [BookmarkSnapshot],
+        groups: [BookmarkGroupSnapshot] = [],
         regionIdentifier: Int?,
         emptyTitle: String,
         emptySubtitle: String
@@ -110,13 +134,29 @@ public enum NextBusControlResolver {
         )
     }
 
-    private static func staticSubtitle(for bookmark: Bookmark) -> String {
+    public static func resolve(
+        bookmarks: [Bookmark],
+        groups: [BookmarkGroup] = [],
+        regionIdentifier: Int?,
+        emptyTitle: String,
+        emptySubtitle: String
+    ) -> NextBusControlState {
+        resolve(
+            bookmarks: bookmarks.map(BookmarkSnapshot.init),
+            groups: groups.map(BookmarkGroupSnapshot.init),
+            regionIdentifier: regionIdentifier,
+            emptyTitle: emptyTitle,
+            emptySubtitle: emptySubtitle
+        )
+    }
+
+    private static func staticSubtitle(for bookmark: BookmarkSnapshot) -> String {
         if bookmark.isTripBookmark,
            let route = bookmark.routeShortName?.trimmingCharacters(in: .whitespacesAndNewlines),
            !route.isEmpty {
             let headsign = bookmark.tripHeadsign?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return headsign.isEmpty ? route : "\(route) · \(headsign)"
         }
-        return bookmark.stop.name
+        return bookmark.stopName
     }
 }

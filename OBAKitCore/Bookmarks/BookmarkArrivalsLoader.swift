@@ -19,8 +19,12 @@ public struct BookmarkArrivalsRequest: Hashable, Sendable {
         self.tripKey = tripKey
     }
 
-    public init(bookmark: Bookmark) {
+    public init(bookmark: BookmarkSnapshot) {
         self.init(stopID: bookmark.stopID, tripKey: TripBookmarkKey(bookmark: bookmark))
+    }
+
+    public init(bookmark: Bookmark) {
+        self.init(bookmark: bookmark.snapshot)
     }
 
     public init(watchBookmark: WatchBookmark) {
@@ -30,13 +34,13 @@ public struct BookmarkArrivalsRequest: Hashable, Sendable {
     /// The part of a stop's arrivals this request is about: one trip's
     /// departures for a trip request, every upcoming departure (soonest first)
     /// for a stop request.
-    public func matching(_ arrivals: [ArrivalDeparture]) -> [ArrivalDeparture] {
+    public func matching(_ arrivals: [ArrivalDeparture], at date: Date = Date()) -> [ArrivalDeparture] {
         if let tripKey {
             return arrivals.tripKeyGroupedElements[tripKey] ?? []
         }
 
         return arrivals
-            .filter { $0.temporalState != .past }
+            .filter { $0.temporalState(at: date) != .past }
             .sorted { $0.arrivalDepartureDate < $1.arrivalDepartureDate }
     }
 }
@@ -52,7 +56,9 @@ public struct BookmarkArrivalsLoader: Sendable {
     private let agencyTimeZoneProvider: AgencyTimeZoneProvider?
     private let cachePolicy: URLRequest.CachePolicy
     private let savesTimetables: Bool
-    private let now: @Sendable () -> Date
+    private let maxSavedArrivalsAge: TimeInterval?
+    private let maxSavedScheduleAge: TimeInterval?
+    let now: @Sendable () -> Date
 
     /// Days are judged in the effective zone: a timetable saved for a service
     /// day belongs to that day in the agency zone, not in the device zone.
@@ -64,6 +70,13 @@ public struct BookmarkArrivalsLoader: Sendable {
         calendar.timeZone = timeZone
         return calendar
     }
+
+    public static let watchDefault = BookmarkArrivalsLoader(
+        savedArrivals: .appDefault,
+        agencyTimeZoneProvider: .shared,
+        maxSavedArrivalsAge: SavedArrivalsStore.defaultMaxArrivalsAge,
+        maxSavedScheduleAge: SavedArrivalsStore.defaultMaxScheduleAge
+    )
 
     /// - Parameter savedArrivals: When set, each stop's successful response is
     ///   saved there, and a stop that can't be fetched for lack of a connection
@@ -88,7 +101,18 @@ public struct BookmarkArrivalsLoader: Sendable {
     ///   against. Defaults to the real clock; tests pass a fixed instant so
     ///   the day-boundary fixtures don't depend on when they run. Same
     ///   pattern as `RegionStopSyncService`.
-    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .autoupdatingCurrent, agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy, savesTimetables: Bool = true, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(
+        minutesBefore: UInt = 0,
+        minutesAfter: UInt = 60,
+        savedArrivals: SavedArrivalsStore? = nil,
+        timeZone: TimeZone = .autoupdatingCurrent,
+        agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
+        savesTimetables: Bool = true,
+        maxSavedArrivalsAge: TimeInterval? = nil,
+        maxSavedScheduleAge: TimeInterval? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.minutesBefore = minutesBefore
         self.minutesAfter = minutesAfter
         self.savedArrivals = savedArrivals
@@ -96,6 +120,8 @@ public struct BookmarkArrivalsLoader: Sendable {
         self.agencyTimeZoneProvider = agencyTimeZoneProvider
         self.cachePolicy = cachePolicy
         self.savesTimetables = savesTimetables
+        self.maxSavedArrivalsAge = maxSavedArrivalsAge
+        self.maxSavedScheduleAge = maxSavedScheduleAge
         self.now = now
     }
 
@@ -157,7 +183,7 @@ public struct BookmarkArrivalsLoader: Sendable {
             cachePolicy: cachePolicy
         )
         if let body {
-            savedArrivals.save(body, stopID: stopID, regionID: regionID)
+            savedArrivals.save(body, stopID: stopID, regionID: regionID, savedAt: now())
         }
         return response.entry.arrivalsAndDepartures
     }
@@ -186,7 +212,7 @@ public struct BookmarkArrivalsLoader: Sendable {
 
         do {
             let (_, body) = try await apiService.getScheduleForStopKeepingBody(stopID: stopID)
-            savedArrivals.save(body, kind: .schedule, stopID: stopID, regionID: regionID)
+            savedArrivals.save(body, kind: .schedule, stopID: stopID, regionID: regionID, savedAt: now())
         } catch {
             if error.isCancellation { return }
             Logger.error("BookmarkArrivalsLoader: timetable for stop \(stopID) failed: \(error.localizedDescription)")
@@ -206,16 +232,29 @@ public struct BookmarkArrivalsLoader: Sendable {
             return nil
         }
 
-        let savedLive = savedArrivals.load(stopID: stopID, regionID: regionID)
-        let liveArrivals = savedLive.flatMap {
+        let referenceNow = now()
+        let savedLive = savedArrivals.load(kind: .arrivals, stopID: stopID, regionID: regionID)
+        let decodedArrivals = savedLive.flatMap {
             try? apiService.decodeKeptBody(StopArrivals.self, from: $0.body).entry.arrivalsAndDepartures
         }
-        let savedSchedule = savedArrivals.load(kind: .schedule, stopID: stopID, regionID: regionID)
+        let freshArrivalDate = savedLive.flatMap { saved -> Date? in
+            if let maxSavedArrivalsAge, referenceNow.timeIntervalSince(saved.savedAt) > maxSavedArrivalsAge {
+                return nil
+            }
+            return saved.savedAt
+        }
+        let savedSchedule = savedArrivals.load(
+            kind: .schedule,
+            stopID: stopID,
+            regionID: regionID,
+            maxAge: maxSavedScheduleAge,
+            now: referenceNow
+        )
         let schedule = savedSchedule.flatMap {
             try? apiService.decodeKeptBody(ScheduleForStop.self, from: $0.body).entry
         }
 
-        guard let savedAt = (liveArrivals != nil ? savedLive?.savedAt : nil) ?? (schedule != nil ? savedSchedule?.savedAt : nil) else {
+        guard let savedAt = (decodedArrivals != nil ? freshArrivalDate : nil) ?? (schedule != nil ? savedSchedule?.savedAt : nil) else {
             return nil
         }
 
@@ -224,7 +263,7 @@ public struct BookmarkArrivalsLoader: Sendable {
         // Their exact saved visits still count for the timetable: one that left
         // ahead of its timetable time must not come back, while a later loop
         // visit of the same trip must stay.
-        let savedVisits = liveArrivals ?? []
+        let savedVisits = decodedArrivals ?? []
         let scheduledDepartures = schedule?.scheduledDepartures ?? []
 
         // A stop can give its arrivals a headsign of its own ("University
@@ -238,15 +277,17 @@ public struct BookmarkArrivalsLoader: Sendable {
             }
         }
 
+        // Expired arrivals can link headsigns, but cannot replace timetable rows.
+        let freshVisits = freshArrivalDate == nil ? [] : savedVisits
         let remainingScheduledDepartures = ScheduledDeparture.excludingSavedVisits(
-            matching: savedVisits,
+            matching: freshVisits,
             from: scheduledDepartures
         )
 
         return SavedArrivalsFallback(
-            arrivals: savedVisits.filter { $0.temporalState != .past },
+            arrivals: freshVisits.filter { $0.temporalState(at: referenceNow) != .past },
             savedAt: savedAt,
-            scheduledDepartures: remainingScheduledDepartures.filter { $0.minutes >= 0 },
+            scheduledDepartures: remainingScheduledDepartures.filter { $0.minutes(from: referenceNow) >= 0 },
             timetableHeadsigns: timetableHeadsigns,
             scheduleDate: schedule?.date,
             underlyingError: error
@@ -301,7 +342,7 @@ public struct BookmarkArrivalsLoader: Sendable {
     /// failed has **no entry** — distinct from an empty array, which means the
     /// fetch worked and nothing is coming.
     public func departuresByBookmark(
-        for bookmarks: [Bookmark],
+        for bookmarks: [BookmarkSnapshot],
         using apiService: RESTAPIService
     ) async -> [UUID: [ArrivalDeparture]] {
         let requests = bookmarks.map { ($0.id, BookmarkArrivalsRequest(bookmark: $0)) }
@@ -316,13 +357,21 @@ public struct BookmarkArrivalsLoader: Sendable {
             }
         }
 
+        let referenceNow = now()
         var result = [UUID: [ArrivalDeparture]]()
         for (bookmarkID, request) in requests {
             if let arrivals = arrivalsByStop[request.stopID] {
-                result[bookmarkID] = request.matching(arrivals)
+                result[bookmarkID] = request.matching(arrivals, at: referenceNow)
             }
         }
         return result
+    }
+
+    public func departuresByBookmark(
+        for bookmarks: [Bookmark],
+        using apiService: RESTAPIService
+    ) async -> [UUID: [ArrivalDeparture]] {
+        await departuresByBookmark(for: bookmarks.map(BookmarkSnapshot.init), using: apiService)
     }
 }
 

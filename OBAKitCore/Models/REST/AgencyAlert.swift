@@ -36,6 +36,80 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     }
     #endif
 
+    public var affectedRouteIDs: [RouteID] {
+        Array(Set(alert.informedEntity.compactMap { $0.hasRouteID && !$0.routeID.isEmpty ? $0.routeID : nil })).sorted()
+    }
+
+    public var affectedStopIDs: [StopID] {
+        Array(Set(alert.informedEntity.compactMap { $0.hasStopID && !$0.stopID.isEmpty ? $0.stopID : nil })).sorted()
+    }
+
+    struct WatchEntityScope: Sendable, Equatable {
+        let selectors: [WatchServiceAlertSelector]
+        let agencyIDs: [String]
+        let isRegionWide: Bool
+    }
+
+    /// Evaluates `alert.informedEntity` with GTFS-RT AND/OR rules for Apple Watch:
+    /// unrestricted selectors populate `isRegionWide` or `agencyIDs`, narrowed
+    /// route/stop selectors populate `selectors`, and selectors carrying
+    /// Watch-unverifiable qualifiers (`trip`, `directionID`, `routeType`) are omitted
+    /// so they never widen into an agency-wide or undirected Watch badge (#2976).
+    var watchEntityScope: WatchEntityScope {
+        var seenSelectors = Set<WatchServiceAlertSelector>()
+        var selectors: [WatchServiceAlertSelector] = []
+        var agencyIDs = Set<String>()
+        var isRegionWide = false
+
+        for entity in alert.informedEntity {
+            if Self.isAgencyWideSelector(entity) {
+                if entity.agencyID.isEmpty {
+                    isRegionWide = true
+                } else {
+                    agencyIDs.insert(entity.agencyID)
+                }
+                continue
+            }
+
+            // WatchBookmarks have no tripID, GTFS direction_id, or route_type; matching
+            // these selectors without checking their qualifiers would over-notify riders.
+            guard !entity.hasTrip, !entity.hasDirectionID, !entity.hasRouteType else {
+                continue
+            }
+
+            let effectiveAgency = entity.hasAgencyID ? entity.agencyID : agencyID
+            let routeID: RouteID? = (entity.hasRouteID && !entity.routeID.isEmpty)
+                ? (effectiveAgency.isEmpty ? entity.routeID : "\(effectiveAgency)_\(entity.routeID)")
+                : nil
+            let stopID: StopID? = (entity.hasStopID && !entity.stopID.isEmpty)
+                ? (effectiveAgency.isEmpty ? entity.stopID : "\(effectiveAgency)_\(entity.stopID)")
+                : nil
+            guard routeID != nil || stopID != nil else { continue }
+            let selector = WatchServiceAlertSelector(routeID: routeID, stopID: stopID)
+            if seenSelectors.insert(selector).inserted {
+                selectors.append(selector)
+            }
+        }
+
+        return WatchEntityScope(
+            selectors: selectors,
+            agencyIDs: agencyIDs.sorted(),
+            isRegionWide: isRegionWide
+        )
+    }
+
+    public var watchSeverity: WatchServiceAlertSeverity {
+        guard alert.hasSeverityLevel else { return .info }
+        switch alert.severityLevel {
+        case .severe:
+            return .severe
+        case .warning:
+            return .warning
+        default:
+            return .info
+        }
+    }
+
     public var isHighSeverity: Bool {
         guard alert.hasSeverityLevel else {
             return false
@@ -304,6 +378,23 @@ extension AgencyAlert {
         latestStartDate { Self.isDate(date, within: $0) }
     }
 
+    /// All valid normalized active periods in GTFS-RT order, treating `start <= 0`
+    /// and `end <= 0` as unbounded and dropping inverted intervals.
+    var normalizedActivePeriods: [(start: Date?, end: Date?)] {
+        alert.activePeriod.compactMap { period in
+            let start: Date? = (period.hasStart && period.start > 0)
+                ? Date(timeIntervalSince1970: TimeInterval(period.start))
+                : nil
+            let end: Date? = (period.hasEnd && period.end > 0)
+                ? Date(timeIntervalSince1970: TimeInterval(period.end))
+                : nil
+            if let start, let end, start > end {
+                return nil
+            }
+            return (start, end)
+        }
+    }
+
     /// Returns the start date used to order this alert chronologically.
     ///
     /// Prefers the latest start date among periods currently active at `date`,
@@ -453,50 +544,28 @@ extension AgencyAlert {
         preferredLanguages: [String],
         from translations: [TransitRealtime_TranslatedString.Translation]
     ) -> String? {
-        guard !translations.isEmpty else { return nil }
+        let nonBlankTranslations = translations.filter {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard !nonBlankTranslations.isEmpty else { return nil }
 
-        let normalizedLangs = preferredLanguages.map { $0.replacingOccurrences(of: "_", with: "-") }
+        // Bundle also chooses a localization when none of its candidates match.
+        // Restrict each lookup to the requested language before comparing scripts
+        // and dialects, so an unrelated translation cannot intercept the fallback.
+        for preference in preferredLanguages + [defaultLanguageCode] {
+            let requested = preference.replacingOccurrences(of: "_", with: "-")
+            let code = languageCode(from: requested)
+            let candidates = nonBlankTranslations.filter { !$0.language.isEmpty && languageCode(from: $0.language) == code }
+            guard !candidates.isEmpty else { continue }
 
-        // 1. Language matching using Bundle.preferredLocalizations.
-        // Evaluates preferred languages in priority order, matching exact tags as well as dialect
-        // and script fallbacks (e.g. "es-MX" -> "es", "zh-Hant-TW" -> "zh-Hant").
-        let availableLangs = translations.map { $0.language.replacingOccurrences(of: "_", with: "-") }
-        let matchedLangs = Bundle.preferredLocalizations(from: availableLangs, forPreferences: normalizedLangs)
-        for matched in matchedLangs {
-            if let match = translations.first(where: {
-                $0.language.replacingOccurrences(of: "_", with: "-").caseInsensitiveCompare(matched) == .orderedSame
-            }) {
-                return match.text
+            let tags = candidates.map { $0.language.replacingOccurrences(of: "_", with: "-") }
+            if let best = Bundle.preferredLocalizations(from: tags, forPreferences: [requested]).first,
+               let index = tags.firstIndex(where: { $0.caseInsensitiveCompare(best) == .orderedSame }) {
+                return candidates[index].text
             }
         }
 
-        // Steps 2-4 are a safety net. `availableLangs` is never empty here, and
-        // `Bundle.preferredLocalizations` returns one of its entries even when no
-        // preferred language matches (or `normalizedLangs` is empty), so step 1
-        // returns before reaching them.
-
-        // 2. Base language identifier fallback (e.g. "es", "fr", "zh") across preferred languages in order
-        for pref in normalizedLangs {
-            let prefCode = languageCode(from: pref)
-            guard !prefCode.isEmpty else { continue }
-            if let match = translations.first(where: {
-                let transCode = languageCode(from: $0.language)
-                return !transCode.isEmpty && transCode == prefCode
-            }) {
-                return match.text
-            }
-        }
-
-        // 3. Fall back to English ("en")
-        if let exactEn = translations.first(where: {
-            $0.language.caseInsensitiveCompare(defaultLanguageCode) == .orderedSame ||
-            languageCode(from: $0.language) == defaultLanguageCode
-        }) {
-            return exactEn.text
-        }
-
-        // 4. Fall back to raw / first translation
-        return translations.first?.text
+        return nonBlankTranslations.first(where: { $0.language.isEmpty })?.text ?? nonBlankTranslations.first?.text
     }
 }
 

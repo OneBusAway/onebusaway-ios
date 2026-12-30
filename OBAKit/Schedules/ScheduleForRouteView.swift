@@ -18,6 +18,7 @@ enum ScheduleStrings {
     static let date = OBALoc("schedule_view.date", value: "Date", comment: "Label for date picker in schedule view")
     static let direction = OBALoc("schedule_view.direction", value: "Direction", comment: "Label for direction picker in schedule view")
     static let noStopsFound = OBALoc("schedule_view.no_stops_found", value: "No stops found for this direction", comment: "Message when no stops are available for the selected direction")
+    static let noTripsScheduled = OBALoc("schedule_view.no_trips", value: "No trips scheduled for this direction", comment: "Message when stops exist for the selected direction but no trips are scheduled on the selected date")
 
     static func directionNumber(_ number: Int) -> String {
         return OBALoc("schedule_view.direction_number_fmt", value: "Direction %d", comment: "Default direction label when no headsign is available")
@@ -33,7 +34,7 @@ enum ScheduleStrings {
 /// Internal content view that can be embedded without NavigationStack
 /// Use this when embedding the route schedule inside another view (e.g., ScheduleForStopView)
 struct RouteScheduleContentView: View {
-    @ObservedObject var viewModel: ScheduleForRouteViewModel
+    @Bindable var viewModel: ScheduleForRouteViewModel
     @State private var hasLoadedOnce = false
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
@@ -87,6 +88,9 @@ struct RouteScheduleContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .content:
+                if viewModel.isStaticDataExpired {
+                    ScheduleDataExpiryNotice()
+                }
                 timetableSection
             case .empty:
                 Text(ScheduleStrings.noScheduleData)
@@ -150,16 +154,25 @@ struct RouteScheduleContentView: View {
 
     @ViewBuilder
     private var timetableSection: some View {
-        if viewModel.stopNames.isEmpty {
+        switch viewModel.timetableState {
+        case .noStops:
             Text(ScheduleStrings.noStopsFound)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if dynamicTypeSize.isAccessibilitySize {
-            AccessibilityTimetable()
-                .environmentObject(viewModel)
-        } else {
-            GridTimetable()
-                .environmentObject(viewModel)
+        case .noTrips:
+            Text(ScheduleStrings.noTripsScheduled)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .timetable:
+            if dynamicTypeSize.isAccessibilitySize {
+                AccessibilityTimetable()
+                    .environment(viewModel)
+            } else {
+                GridTimetable()
+                    .environment(viewModel)
+            }
         }
     }
 }
@@ -167,14 +180,14 @@ struct RouteScheduleContentView: View {
 /// A SwiftUI view that displays the schedule for a specific route
 /// This is the standalone version with NavigationStack for direct presentation
 struct ScheduleForRouteView: View {
-    @StateObject private var viewModel: ScheduleForRouteViewModel
+    @State private var viewModel: ScheduleForRouteViewModel
     @Environment(\.dismiss) private var dismiss
 
     private let application: Application
 
     init(routeID: RouteID, application: Application) {
         self.application = application
-        _viewModel = StateObject(wrappedValue: ScheduleForRouteViewModel(routeID: routeID, application: application))
+        _viewModel = State(initialValue: ScheduleForRouteViewModel(routeID: routeID, application: application))
     }
 
     var body: some View {

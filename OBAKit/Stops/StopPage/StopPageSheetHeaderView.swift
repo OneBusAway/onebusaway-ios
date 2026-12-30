@@ -89,32 +89,16 @@ struct StopPageSheetHeaderView: View {
         StopSheetHeaderText.subtitle(for: stop)
     }
 
-    /// Sorted, de-duplicated route short names for the badge row. Mirrors
-    /// `Formatters.formattedRoutes`' filtering (some agencies omit short names).
-    ///
-    /// Membership and ordering are unchanged from before this feature — `stop.routes`, deduped by
-    /// short name, alphabetical, not filtered by `hiddenRoutes` — so the sheet and the pushed stop
-    /// page keep showing the same header, and the VoiceOver summary built from `stop.routes` keeps
-    /// matching what is drawn.
+    /// Sorted, de-duplicated route labels for the badge row. Falls back through
+    /// `Route.displayName` (long name, description, ID) and trims whitespace-only
+    /// names so long-name-only routes keep a tappable chip instead of disappearing
+    /// or drawing a blank pill (#2972).
     private var routeBadgeNames: [String] {
-        var seen = Set<String>()
-        return stop.routes
-            .map(\.shortName)
-            .filter { !$0.isEmpty && seen.insert($0).inserted }
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        chips.map(\.shortName)
     }
 
-    /// Every route ID sharing each short name, so a chip whose short name collapses two `RouteID`s
-    /// can still resolve a tap to whichever of them the map is actually drawing.
-    private var routeIDsByShortName: [String: [RouteID]] {
-        Dictionary(grouping: stop.routes, by: \.shortName).mapValues { $0.map(\.id) }
-    }
-
-    private var chips: [RouteChip] {
-        RouteChip.chips(
-            forRouteShortNames: stop.routes.map(\.shortName),
-            routeIDsByShortName: routeIDsByShortName
-        )
+    var chips: [RouteChip] {
+        RouteChip.chips(for: stop.routes)
     }
 
     /// How many lines the stop name gets. Collapsed the header has one row to spend, so a
@@ -122,7 +106,8 @@ struct StopPageSheetHeaderView: View {
     private var nameLineLimit: Int {
         if isCollapsed { return 1 }
         // Accessibility sizes get more lines so the full name still reads instead of clipping
-        // at the larger glyph sizes.
+        // at the larger glyph sizes. Still a limit there, unlike the rows below: the header is
+        // pinned above the list and never scrolls, so an unlimited name could fill the sheet.
         return dynamicTypeSize.isAccessibilitySize ? 4 : 2
     }
 
@@ -148,7 +133,9 @@ struct StopPageSheetHeaderView: View {
                             StopWheelchairBoardingMark.subtitle(subtitle, boarding: stop.wheelchairBoarding)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                // A stop code and a direction: short enough to wrap in full
+                                // at accessibility sizes, where two lines hold a word or two.
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                             if let wheelchairLine = StopWheelchairBoardingMark.line(for: stop.wheelchairBoarding) {
                                 wheelchairLine
                                     .font(.subheadline)
@@ -260,6 +247,8 @@ struct StopPageSheetHeaderView: View {
     private var chipVerticalPadding: CGFloat { 5 }
 
     @ScaledMetric(relativeTo: .footnote) private var pillHeight: CGFloat = 20
+    /// The route-colour dot grows with the chip's text, as the route badges do.
+    @ScaledMetric(relativeTo: .footnote) private var chipDotSize: CGFloat = 7
 
     @ViewBuilder
     private func chipView(_ chip: RouteChip) -> some View {
@@ -276,12 +265,14 @@ struct StopPageSheetHeaderView: View {
                 // line read as one thing. The only colour on the chip (#1754).
                 Circle()
                     .fill(Color(uiColor: drawn.color))
-                    .frame(width: 7, height: 7)
+                    .frame(width: chipDotSize, height: chipDotSize)
             }
             Text(chip.shortName)
                 .font(chipFont.weight(appearance.fontWeight))
                 .monospacedDigit()
                 .foregroundStyle(Color(uiColor: .label).opacity(appearance.textOpacity))
+                // A route's short name ("8", "C Line"), never wrapped: the chip is a
+                // token, and the row scrolls sideways rather than squeezing it.
                 .lineLimit(1)
         }
         .padding(.horizontal, chipHorizontalPadding)
@@ -289,6 +280,10 @@ struct StopPageSheetHeaderView: View {
         .background(Capsule().fill(Color(uiColor: appearance.fill)))
         // Selection reads without colour: an outline and heavier text.
         .overlay(Capsule().strokeBorder(Color(uiColor: .label), lineWidth: appearance.strokeWidth))
+        // A 44pt target (HIG) around the shorter capsule, which keeps its size. The
+        // interactive walk pill beside the chips is already this tall, so the row
+        // only grows where there is no pill.
+        .frame(minHeight: GlassCircleMetrics.minimumTouchTarget)
         // NOT a Button: FlowLayout proposes .unspecified, which a Button answers with a greedy
         // height — that is what stretched the walk pill down the whole sheet. See the note above
         // this view.
@@ -408,6 +403,18 @@ struct RouteChip: Identifiable, Hashable {
     let shortName: String
     let routeIDs: [RouteID]
     var id: String { shortName }
+
+    static func chips(for routes: [Route]) -> [RouteChip] {
+        let labeledRoutes = routes.compactMap { route -> (label: String, id: RouteID)? in
+            guard let label = String.nilifyBlankValue(route.displayName) else { return nil }
+            return (label, route.id)
+        }
+        let routeIDsByLabel = Dictionary(grouping: labeledRoutes, by: \.label).mapValues { $0.map(\.id) }
+        return chips(
+            forRouteShortNames: labeledRoutes.map(\.label),
+            routeIDsByShortName: routeIDsByLabel
+        )
+    }
 
     static func chips(
         forRouteShortNames shortNames: [String],

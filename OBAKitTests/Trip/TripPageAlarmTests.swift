@@ -24,8 +24,8 @@ final class TripPageAlarmTests: OBATestCase {
     private let presenter = PromptCardPresenter()
 
     /// How long to wait for an error alert. The page waits up to two seconds for the picker
-    /// to leave before it presents one, so a shorter wait here would race it on a slow run.
-    private static let alertTimeout: Duration = .seconds(5)
+    /// to leave before it presents one, and a busy CI runner can stretch that many times over.
+    private static let alertTimeout: Duration = .seconds(30)
 
     override init() async throws {
         try await super.init()

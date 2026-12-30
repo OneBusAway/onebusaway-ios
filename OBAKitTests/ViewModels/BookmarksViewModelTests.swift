@@ -392,24 +392,6 @@ final class BookmarksViewModelTests: OBATestCase {
         #expect(base != BookmarkRowViewModel(bookmark: bookmark, arrivalDepartures: [], highlightedTripIDs: []))
     }
 
-    /// The init clamp: whole-stop bookmarks never carry arrival data, even if
-    /// a caller passes some.
-    @Test @MainActor
-    func `Bookmark row view model clamps arrivals for stop bookmarks`() throws {
-        let stopArrivals = try Fixtures.loadRESTAPIPayload(
-            type: StopArrivals.self,
-            fileName: "arrivals-and-departures-for-stop-1_10914.json"
-        )
-        let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let stopBookmark = Bookmark(name: "Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: try #require(arrivalDep.stop))
-
-        let row = BookmarkRowViewModel(bookmark: stopBookmark, arrivalDepartures: [arrivalDep], highlightedTripIDs: [])
-
-        #expect(!row.isTripBookmark)
-        #expect(row.arrivalDepartures.isEmpty)
-        #expect(row.routesSubtitle != nil)
-    }
-
     // MARK: - Accessibility value
 
     /// The bookmark card renders the corrected time with the schedule struck

@@ -29,9 +29,13 @@ extension Formatters {
     /// Generates a localized string value ideal for Voiceover describing the provided `BookmarkRowViewModel`.
     /// As the method name suggests, this value is best used for the `UIAccessibility.accessibilityValue` property.
     /// - parameter bookmarkArrivalData: The `BookmarkRowViewModel` to describe.
+    /// - parameter stopDepartureLimit: How many departures a whole-stop
+    ///   bookmark's row shows, so VoiceOver reads the same ones.
     /// - returns: A localized Voiceover value describing the provided `BookmarkRowViewModel`.
-    func accessibilityValue(for bookmarkArrivalData: BookmarkRowViewModel) -> String? {
-        guard bookmarkArrivalData.isTripBookmark else { return nil }
+    func accessibilityValue(for bookmarkArrivalData: BookmarkRowViewModel, stopDepartureLimit: Int = StopBookmarkRow.departureLimit) -> String? {
+        guard bookmarkArrivalData.isTripBookmark else {
+            return stopAccessibilityValue(for: bookmarkArrivalData, limit: stopDepartureLimit)
+        }
 
         // Offline, the departures are saved ones, so say so before reading
         // them out. With none left to read, that's all there is to say: "No
@@ -59,6 +63,21 @@ extension Formatters {
         }
 
         return value
+    }
+
+    /// A whole-stop bookmark's departures as its row lists them, each in the
+    /// widget's words, or what the row says in their place. Offline, the
+    /// saved-departures line comes first, as on a trip bookmark's card.
+    private func stopAccessibilityValue(for row: BookmarkRowViewModel, limit: Int) -> String {
+        let lines = row.stopDepartureLines(limit: limit, formatters: self)
+        var sentences = lines.map(\.spokenText)
+        if let statusText = row.stopStatusText(hasLines: !lines.isEmpty) {
+            sentences.append(statusText)
+        }
+        if let savedText = savedArrivalsText(for: row) {
+            sentences.insert(savedText, at: 0)
+        }
+        return sentences.joined(separator: ". ")
     }
 
     /// The line a trip bookmark's card shows while its departures are saved

@@ -146,16 +146,23 @@ struct WatchVehicleStatusTests {
 
     /// A trip that calls at A, B, A, B, C, a kilometer apart, with the rider at C.
     /// B is always the next stop, so only the distances tell the laps apart.
-    private func loopApproach(vehicleAt distance: Double, sendsStopDistances: Bool = true) throws -> WatchVehicleStatus.Approach {
+    /// - Parameters:
+    ///   - unmeasured: The stops the server sends no distance for.
+    ///   - secondA: Where the second A is, in meters.
+    private func loopApproach(
+        vehicleAt distance: Double,
+        unmeasured: Set<Int> = [],
+        secondA: Double = 2000
+    ) throws -> WatchVehicleStatus.Approach {
         let (a, b, c) = ("1_10911", "1_10912", "1_10914")
+        let distances: [Double] = [0, 1000, secondA, 3000, 4000]
         let details = try Fixtures.loadRESTAPIPayload(type: TripDetails.self, fileName: "trip_details_1_801199401.json") { entry in
             var schedule = entry["schedule"] as? [String: Any] ?? [:]
             let stopTimes = schedule["stopTimes"] as? [[String: Any]] ?? []
             schedule["stopTimes"] = zip(stopTimes, [a, b, a, b, c]).enumerated().map { index, pair in
                 var stopTime = pair.0
                 stopTime["stopId"] = pair.1
-                // The rider's own is needed for the distance in any case.
-                stopTime["distanceAlongTrip"] = sendsStopDistances || index == 4 ? Double(index) * 1000 : nil
+                stopTime["distanceAlongTrip"] = unmeasured.contains(index) ? nil : distances[index]
                 return stopTime
             }
             entry["schedule"] = schedule
@@ -185,8 +192,25 @@ struct WatchVehicleStatusTests {
         #expect(standing == .init(meters: 4000 - distance, stops: 3))
     }
 
+    /// The second A is 10 meters past the B the vehicle stands at, as two bays
+    /// can be, so the vehicle is past that A and still at the first B.
+    @Test func `a vehicle standing at its next stop is counted from there with another stop just behind it`() throws {
+        let standing = try loopApproach(vehicleAt: 1020, secondA: 1010)
+        #expect(standing == .init(meters: 2980, stops: 3))
+    }
+
+    /// Either visit to B can be the one without a distance. The vehicle's row is
+    /// the second A in every case, so it can't tell the laps apart. At 2020 the
+    /// vehicle has just left the second A.
+    @Test(arguments: [1, 3], [(100, 3), (2020, 1), (2100, 1)] as [(Double, Int)])
+    func `on a loop a visit without a distance is placed by the stops around it`(unmeasured: Int, vehicle: (distance: Double, stops: Int)) throws {
+        let approach = try loopApproach(vehicleAt: vehicle.distance, unmeasured: [unmeasured])
+        #expect(approach == .init(meters: 4000 - vehicle.distance, stops: vehicle.stops))
+    }
+
+    /// The rider's own distance is needed in any case.
     @Test func `without the stops' distances the count is from the vehicle's row`() throws {
-        let approach = try loopApproach(vehicleAt: 2100, sendsStopDistances: false)
+        let approach = try loopApproach(vehicleAt: 2100, unmeasured: [0, 1, 2, 3])
         #expect(approach == .init(meters: 1900, stops: 1))
     }
 

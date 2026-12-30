@@ -223,6 +223,38 @@ final class RegionsFileStorageTests {
         #expect(fileManager.fileExists(atPath: dirA.appendingPathComponent("custom-regions/\(customRegion.regionIdentifier).json").path))
     }
 
+    @Test func `RegionsFileStorage supports concurrent reads and writes across tasks`() async throws {
+        let customStorage: RegionsFileStorage = storage
+        let defaultStorage = RegionsFileStorage(baseDirectory: temporaryDirectory.appendingPathComponent("concurrent-default", isDirectory: true))
+        let baseRegion = Fixtures.customMinneapolisRegion
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for index in 0..<12 {
+                group.addTask {
+                    try customStorage.saveDefaultRegions([baseRegion])
+                    _ = try customStorage.loadDefaultRegions()
+                    try customStorage.saveCustomRegion(baseRegion)
+                    _ = try customStorage.loadCustomRegionsWithCompleteness()
+                    if index.isMultiple(of: 3) {
+                        try customStorage.deleteCustomRegion(identifier: baseRegion.regionIdentifier)
+                    }
+
+                    try defaultStorage.saveDefaultRegions([baseRegion])
+                    _ = try defaultStorage.loadDefaultRegions()
+                    try defaultStorage.saveCustomRegion(baseRegion)
+                    _ = try defaultStorage.loadCustomRegionsWithCompleteness()
+                }
+            }
+            try await group.waitForAll()
+        }
+
+        try customStorage.saveCustomRegion(baseRegion)
+        #expect(try customStorage.loadDefaultRegions()?.first?.regionIdentifier == baseRegion.regionIdentifier)
+        #expect(try customStorage.loadCustomRegions().first?.regionIdentifier == baseRegion.regionIdentifier)
+        #expect(try defaultStorage.loadDefaultRegions()?.first?.regionIdentifier == baseRegion.regionIdentifier)
+        #expect(try defaultStorage.loadCustomRegions().first?.regionIdentifier == baseRegion.regionIdentifier)
+    }
+
     // MARK: - Helpers
 
     private func defaultRegionsFileURL() throws -> URL {

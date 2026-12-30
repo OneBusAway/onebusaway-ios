@@ -256,6 +256,8 @@ final class HomeSheetViewModelTests: OBATestCase {
     func `Activate twice in quick succession fetches bookmarks once`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        // A saved stop fetches its departures too.
+        dataLoader.mock(data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")) { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false }
         let stops = try Fixtures.loadSomeStops()
 
         let bookmark = Bookmark(
@@ -332,7 +334,10 @@ final class HomeSheetViewModelTests: OBATestCase {
     /// counting down, come before them.
     @Test @MainActor
     func `Alarms lead, bookmarks come before recent stops, and Explore last`() throws {
-        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        // A saved stop fetches its departures too.
+        dataLoader.mock(data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")) { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false }
         let stop = try #require(try Fixtures.loadSomeStops().first)
         stop.regionIdentifier = Fixtures.pugetSoundRegion.regionIdentifier
         application.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)

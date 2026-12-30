@@ -195,7 +195,10 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
     /// an unchanged rebuild can be dropped rather than republished.
     private func rebuildRows() {
         let rebuilt = selection.map { bookmark in
-            BookmarkRowViewModel(
+            guard bookmark.isTripBookmark else {
+                return BookmarkRowViewModel(stopBookmark: bookmark, loader: loader, application: application)
+            }
+            return BookmarkRowViewModel(
                 bookmark: bookmark,
                 arrivalDepartures: arrivalDepartures(for: bookmark),
                 highlightedTripIDs: [],
@@ -261,6 +264,9 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
     func dataLoader(_ dataLoader: BookmarkDataLoader, isLoadingChanged isLoading: Bool) {
         guard !isLoading else { return }
         defer { batchDeliveredArrivals = false }
+        // A failed fetch brings no update of its own, and a stop bookmark's
+        // card says when its fetch failed.
+        rebuildRows()
         if batchDeliveredArrivals {
             // Once per batch that brought arrivals, rather than per stop fetched,
             // and even when another stop in it failed: the ones that loaded are

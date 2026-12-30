@@ -164,6 +164,17 @@ public extension Bundle {
         return ArrivalDepartureFilter(rawValue: raw) ?? .all
     }
 
+    /// The acronyms stop search knows in each region, from
+    /// `OBAKitConfig.StopSearchAcronyms`: region ID, then acronym, then the
+    /// names it stands for. Absent or malformed, no region has any.
+    var stopSearchAcronyms: [RegionIdentifier: StopSearchAcronyms] {
+        guard let config = OBAKitConfig?["StopSearchAcronyms"] as? [String: [String: [String]]] else { return [:] }
+        return config.reduce(into: [:]) { result, entry in
+            guard let regionID = RegionIdentifier(entry.key) else { return }
+            result[regionID] = StopSearchAcronyms(entry.value)
+        }
+    }
+
     // MARK: - More Tab Configuration
 
     /// Returns the More tab configuration from OBAKitConfig.MoreTab, or defaults.

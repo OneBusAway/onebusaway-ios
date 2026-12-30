@@ -27,7 +27,6 @@ struct RouteBadgeView: View {
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @ScaledMetric(relativeTo: .body) private var barWidth: CGFloat = 5
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.layoutDirection) private var layoutDirection
 
     private var resolvedTextColor: Color {
         RouteBadgeStyle.textColor(routeColor: routeColor, routeTextColor: routeTextColor, contrast: contrast)
@@ -41,6 +40,10 @@ struct RouteBadgeView: View {
         RouteBadgeStyle.borderColor(routeColor: routeColor, contrast: contrast)
     }
 
+    /// A point size times `scale` rather than a text style: the number has to
+    /// keep its proportion to the square, which scales by `scale` too. A text
+    /// style follows its own curve, and would outgrow the square or shrink
+    /// inside it as the text size changes.
     private var badgeFont: Font {
         .system(size: (routeShortName.count <= 2 ? 18 : 13) * scale, weight: .heavy)
     }
@@ -64,6 +67,8 @@ struct RouteBadgeView: View {
             .monospacedDigit()
             .foregroundStyle(resolvedTextColor)
             .minimumScaleFactor(0.6)
+            // A route code in a fixed square: it shrinks to fit rather than
+            // wrapping. The row's label carries the name in full.
             .lineLimit(1)
             .frame(width: size * scale, height: size * scale)
             .background(backgroundStyle, in: shape)
@@ -81,22 +86,21 @@ struct RouteBadgeView: View {
     /// the bar + spacing — otherwise `minimumScaleFactor` shrinks it to an
     /// illegible size for names like "C Line".
     private var reducedBody: some View {
-        // `offset(x:)` is a physical shift, so the sign is flipped for RTL: the
-        // bar must move outward past the (right-hand) leading edge, not inward
-        // over the text.
-        let barOffset = (layoutDirection == .rightToLeft ? 1 : -1) * (barWidth + 6 * scale)
-        return Text(routeShortName)
+        // Both `.overlay(alignment: .leading)` and `.offset(x:)` mirror under RTL,
+        // so a negative x offset always shifts outward past the leading edge.
+        Text(routeShortName)
             .font(badgeFont)
             .monospacedDigit()
             .foregroundStyle(.primary)
             .minimumScaleFactor(0.6)
+            // As in `standardBody`: a route code, shrunk rather than wrapped.
             .lineLimit(1)
             .frame(width: size * scale, height: size * scale, alignment: .leading)
             .overlay(alignment: .leading) {
                 Capsule(style: .continuous)
                     .fill(routeColor)
                     .frame(width: barWidth, height: size * scale)
-                    .offset(x: barOffset)
+                    .offset(x: -(barWidth + 6 * scale))
             }
     }
 }

@@ -297,7 +297,7 @@ public final class Region: NSObject, Identifiable, Codable, Sendable {
         facebookURL = try? container.decodeGarbageURL(forKey: .facebookURL)
         openTripPlannerContactEmail = try? container.decodeIfPresent(String.self, forKey: .openTripPlannerContactEmail)
 
-        language = try container.decode(String.self, forKey: .language)
+        language = try container.decodeIfPresent(String.self, forKey: .language)
         versionInfo = try container.decode(String.self, forKey: .versionInfo)
 
         paymentWarningBody = try? container.decodeIfPresent(String.self, forKey: .paymentWarningBody)
@@ -641,5 +641,13 @@ public final class Open311Server: NSObject, Codable, Sendable {
         return jurisdictionID == rhs.jurisdictionID &&
             apiKey == rhs.apiKey &&
             baseURL == rhs.baseURL
+    }
+
+    override public var hash: Int {
+        var hasher = Hasher()
+        hasher.combine(jurisdictionID)
+        hasher.combine(apiKey)
+        hasher.combine(baseURL)
+        return hasher.finalize()
     }
 }

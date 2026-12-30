@@ -65,4 +65,37 @@ struct TouchTargetMinimumTests {
         let size = host.sizeThatFits(in: CGSize(width: 360, height: 200))
         #expect(size.height >= StopDirectionsPill.minimumHitTargetDimension)
     }
+
+    private func fittedSize(_ view: some View, width: CGFloat = 360) -> CGSize {
+        UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 400))
+    }
+
+    /// Each segment's button takes in the toggle's rim above and below its pill,
+    /// so the toggle's height is the segment's target height.
+    @Test func `The Time and Route segments are 44pt targets`() {
+        let size = fittedSize(StopPageModeToggle(mode: .time, onChange: { _ in }))
+        #expect(size.height >= GlassCircleMetrics.minimumTouchTarget)
+    }
+
+    /// Too narrow for the two controls side by side, so the row stacks them and
+    /// is as tall as both: the Past button's 44pt frame, the 8pt gap, the toggle,
+    /// and the row's 2pt padding above and below.
+    @Test func `The Past button is a 44pt target`() {
+        let row = StopPageListHeaderRow(
+            mode: .time,
+            pastCount: 3,
+            showPast: false,
+            onTogglePast: {},
+            onChangeMode: { _ in }
+        )
+        let size = fittedSize(row, width: 120)
+        #expect(size.height >= 2 * GlassCircleMetrics.minimumTouchTarget + 8 + 4)
+    }
+
+    @Test func `A one-line stop page card row is a 44pt target`() {
+        let row = StopPageCardRow {} label: {
+            Text(verbatim: "Detour on route 8").font(.subheadline)
+        }
+        #expect(fittedSize(row).height >= GlassCircleMetrics.minimumTouchTarget)
+    }
 }
