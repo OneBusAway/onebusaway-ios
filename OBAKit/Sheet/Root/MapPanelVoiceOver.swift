@@ -208,8 +208,9 @@ struct MapPanelVoiceOverModifier: ViewModifier {
     /// Observed so `.onChange(of: isHomeShowing)` fires when sheets push or pop,
     /// disarming pending announcements if the rider leaves Home before settle.
     @ObservedObject var coordinator: SheetCoordinator<AppSheetRoute>
-    /// Observed so `.onChange` hooks fire when stops settle, load, or recenter.
-    @ObservedObject var stopsObserver: MapStopsObserver
+    /// `@Observable` — SwiftUI tracks reads of `renderVersion`, `hasSettledOnce`,
+    /// and `viewportCenter` in `body` directly without `@ObservedObject`.
+    let stopsObserver: MapStopsObserver
     let userRecenterCount: Int
     let presentingController: () -> UIViewController?
     let isVoiceOverRunning: @MainActor () -> Bool
@@ -230,7 +231,7 @@ struct MapPanelVoiceOverModifier: ViewModifier {
     ) {
         self.application = application
         _coordinator = ObservedObject(wrappedValue: coordinator)
-        _stopsObserver = ObservedObject(wrappedValue: stopsObserver)
+        self.stopsObserver = stopsObserver
         self.userRecenterCount = userRecenterCount
         self.presentingController = presentingController
         self.isVoiceOverRunning = isVoiceOverRunning
