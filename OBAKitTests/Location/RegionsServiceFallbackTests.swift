@@ -58,6 +58,22 @@ struct RegionsServiceFallbackTests {
         #expect(fixture.service.currentRegion == nil)
     }
 
+    @Test func reselectingDroppedRegionClearsDroppedMarkerAndNotifiesDelegates() throws {
+        let fixture = try FallbackFixture()
+        defer { fixture.cleanUp() }
+
+        let delegate = RecordingRegionsDelegate()
+        fixture.service.addDelegate(delegate)
+        RegionsService.recordDroppedRegionIdentifier(701, userDefaults: fixture.defaults)
+        #expect(fixture.service.currentRegion == nil)
+
+        fixture.service.currentRegion = fixture.selected
+
+        #expect(!RegionsService.isDroppedRegionIdentifier(701, userDefaults: fixture.defaults))
+        #expect(fixture.service.currentRegion == fixture.selected)
+        #expect(delegate.selectedRegions == [fixture.selected])
+    }
+
     @Test func successfulRefreshRetiresCachedServerRegion() async throws {
         let fixture = try FallbackFixture()
         defer { fixture.cleanUp() }
@@ -162,5 +178,14 @@ private final class FallbackDataLoader: NSObject, URLDataLoader {
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         (response, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!)
+    }
+}
+
+@MainActor
+private final class RecordingRegionsDelegate: NSObject, RegionsServiceDelegate {
+    var selectedRegions: [Region] = []
+
+    func regionsService(_ service: RegionsService, updatedRegion region: Region) {
+        selectedRegions.append(region)
     }
 }
