@@ -318,4 +318,28 @@ struct TransitAlertTimeframeTests {
 
         #expect(alert.informedRouteIDs == ["40_TLINE", "40_100479", "40_2LINE"])
     }
+
+    @Test func `Duplicate active periods emit a single detail line while distinct periods stay separate`() throws {
+        let futurePeriod = try period(christmasStart, christmasEnd)
+        let laterStart = christmasStart.addingTimeInterval(7 * 24 * 3_600)
+        let laterEnd = christmasEnd.addingTimeInterval(7 * 24 * 3_600)
+        let laterPeriod = try period(laterStart, laterEnd)
+
+        let deduplicated = lines([futurePeriod, futurePeriod], now: tuesday)
+        #expect(deduplicated.count == 1)
+        #expect(deduplicated == lines([futurePeriod], now: tuesday))
+
+        let mixed = lines([laterPeriod, futurePeriod, futurePeriod, laterPeriod], now: tuesday)
+        #expect(mixed.count == 2)
+        #expect(mixed == lines([futurePeriod, laterPeriod], now: tuesday))
+
+        let alert = try agencyAlert(
+            periods: [
+                timeRange(start: 1_798_110_000, end: 1_798_282_800),
+                timeRange(start: 1_798_110_000, end: 1_798_282_800)
+            ],
+            entities: [entity(agencyID: "40")]
+        )
+        #expect(lines(alert.activePeriods, now: tuesday) == lines([futurePeriod], now: tuesday))
+    }
 }
