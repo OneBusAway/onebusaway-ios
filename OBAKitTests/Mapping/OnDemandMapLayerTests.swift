@@ -280,6 +280,45 @@ final class OnDemandMapLayerTests: OBATestCase {
         #expect(layer.fetchTask == nil, "an inactive layer ignores viewports")
     }
 
+    @Test func `Deactivating a transiently unavailable layer resets availability and notifies observers`() async {
+        mockProbe(statusCode: 500)
+        let layer = makeLayer()
+        layer.activate()
+        layer.viewportDidChange(viewport)
+        await layer.fetchTask?.value
+
+        guard case .unavailable = layer.availability else {
+            Issue.record("expected unavailable after 500, got \(layer.availability)")
+            return
+        }
+
+        let posted = SendableBox<[String]>([])
+        let observer = NotificationCenter.default.addObserver(
+            forName: .mapLayerAvailabilityDidChange,
+            object: nil,
+            queue: nil
+        ) { note in
+            if let id = note.object as? String { posted.value.append(id) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        layer.deactivate()
+        #expect(layer.availability == .available)
+        #expect(posted.value.contains(OnDemandMapLayer.layerID))
+    }
+
+    @Test func `Deactivating an unsupported layer preserves unsupported availability`() async {
+        mockProbe(statusCode: 404)
+        let layer = makeLayer()
+        layer.activate()
+        layer.viewportDidChange(viewport)
+        await layer.fetchTask?.value
+        #expect(layer.availability == .unsupported)
+
+        layer.deactivate()
+        #expect(layer.availability == .unsupported)
+    }
+
     @Test func `Renderer claims only its own polygons and fills at 20 percent`() async {
         mockProbe(statusCode: 200, data: Fixtures.loadData(file: "ondemand_services_for_location_viewport.json"))
         let layer = makeLayer()
