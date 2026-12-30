@@ -205,20 +205,31 @@ class VehicleReplayFixtureTests(unittest.TestCase):
         self.assertIsNone(second["totalDistanceAlongTrip"])
 
     def test_null_headers_and_null_status_are_tolerated(self):
-        polls = [
-            _make_poll(headers=None, status=None),
-            {
-                **_make_poll(
-                    receive_time=1_700_000_200.0,
-                    current_time_ms=1_700_000_190_000,
-                    status={
-                        "lastLocationUpdateTime": 1_700_000_180_000,
-                        "lastKnownLocation": {"lat": 47.63, "lon": -122.36},
-                    },
-                ),
-                "headers": {"Age": None},
+        null_status_poll = _make_poll(headers=None, status=None)
+        null_status_poll["response"]["data"]["entry"]["status"] = None
+        null_status_poll["headers"] = None
+
+        null_headers_poll = _make_poll(
+            receive_time=1_700_000_200.0,
+            current_time_ms=1_700_000_190_000,
+            status={
+                "lastLocationUpdateTime": 1_700_000_180_000,
+                "lastKnownLocation": {"lat": 47.63, "lon": -122.36},
             },
-        ]
+        )
+        null_headers_poll["headers"] = None
+
+        null_age_poll = _make_poll(
+            receive_time=1_700_000_215.0,
+            current_time_ms=1_700_000_205_000,
+            status={
+                "lastLocationUpdateTime": 1_700_000_195_000,
+                "lastKnownLocation": {"lat": 47.64, "lon": -122.37},
+            },
+        )
+        null_age_poll["headers"] = {"Age": None}
+
+        polls = [null_status_poll, null_headers_poll, null_age_poll]
 
         with tempfile.TemporaryDirectory() as tmpdir:
             recording, shape_dir, output = self._write_recording_and_shape(Path(tmpdir), polls)
@@ -226,8 +237,9 @@ class VehicleReplayFixtureTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             fixture = json.loads(output.read_text(encoding="utf-8"))
 
-        self.assertEqual(len(fixture["observations"]), 1)
+        self.assertEqual(len(fixture["observations"]), 2)
         self.assertEqual(fixture["observations"][0]["serverTime"], 1_700_000_190.0)
+        self.assertEqual(fixture["observations"][1]["serverTime"], 1_700_000_205.0)
 
 
 if __name__ == "__main__":
