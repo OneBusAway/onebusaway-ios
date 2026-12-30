@@ -1260,6 +1260,104 @@ final class StopViewModelTests: OBATestCase {
         #expect(deliveredError != nil)
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Toggling while alarm cancel is in flight does not create a replacement alarm`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let alarmPosts = SendableBox(0)
+        let alarmID = "alarm-cancel-race-\(UUID().uuidString)"
+        let alarmJSON = Data("{\"url\":\"https://alerts.example.com/regions/1/alarms/replacement-alarm\"}".utf8)
+        dataLoader.mock(data: alarmJSON) { [alarmPosts] request in
+            guard request.httpMethod == "POST", request.url?.path.hasSuffix("/alarms") ?? false else { return false }
+            alarmPosts.value += 1
+            return true
+        }
+        dataLoader.mock(data: Data()) { request in
+            request.httpMethod == "DELETE" && (request.url?.path.contains(alarmID) ?? false)
+        }
+
+        let gate = GatedDataLoader(dataLoader) { request in
+            request.httpMethod == "DELETE" && (request.url?.path.contains(alarmID) ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, analytics: AnalyticsMock(), transport: gate)
+        app.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: app)
+        let region = try #require(app.currentRegion)
+
+        let reference = Int(Date(timeIntervalSinceNow: 20 * 60).timeIntervalSinceReferenceDate)
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: reference,
+            scheduledDeparture: reference,
+            stopSequence: 1,
+            tripID: "trip_cancel_double_tap"
+        )
+        let alarm = try Fixtures.loadAlarm(id: alarmID)
+        alarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: departure, regionID: region.regionIdentifier)
+        alarm.set(tripDate: Date(timeIntervalSinceNow: 20 * 60), alarmOffset: 5)
+
+        let coordinator = StopAlarmsCoordinator(environment: app, stopID: testStopID, departuresProvider: { [departure] })
+        coordinator.notificationAuthorizationStatus = { .authorized }
+        coordinator.registerAlarm(alarm, for: departure)
+        try #require(coordinator.canCreateAlarm(for: departure))
+
+        let cancelTask = Task { await coordinator.cancelAlarm(for: departure) }
+        await gate.waitForRequest()
+
+        // Double-tap while DELETE is in flight must not POST a new alarm that would be orphaned.
+        await coordinator.toggleAlarm(for: departure)
+        #expect(alarmPosts.value == 0)
+
+        gate.releaseRequest()
+        #expect(await cancelTask.value == true)
+        #expect(coordinator.alarm(for: departure) == nil)
+        #expect(app.userDataStore.alarms.isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Rebuilding alarm index during an in-flight cancel does not resurrect the alarm`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let deleteCount = SendableBox(0)
+        let alarmID = "alarm-rebuild-race-\(UUID().uuidString)"
+        dataLoader.mock(data: Data()) { [deleteCount] request in
+            guard request.httpMethod == "DELETE", request.url?.path.contains(alarmID) ?? false else { return false }
+            deleteCount.value += 1
+            return true
+        }
+
+        let gate = GatedDataLoader(dataLoader) { request in
+            request.httpMethod == "DELETE" && (request.url?.path.contains(alarmID) ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, analytics: AnalyticsMock(), transport: gate)
+        let region = try #require(app.currentRegion)
+
+        let reference = Int(Date(timeIntervalSinceNow: 20 * 60).timeIntervalSinceReferenceDate)
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: reference,
+            scheduledDeparture: reference,
+            stopSequence: 1,
+            tripID: "trip_cancel_rebuild"
+        )
+        let alarm = try Fixtures.loadAlarm(id: alarmID)
+        alarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: departure, regionID: region.regionIdentifier)
+        alarm.set(tripDate: Date(timeIntervalSinceNow: 20 * 60), alarmOffset: 5)
+
+        let coordinator = StopAlarmsCoordinator(environment: app, stopID: testStopID, departuresProvider: { [departure] })
+        coordinator.registerAlarm(alarm, for: departure)
+
+        let cancelTask = Task { await coordinator.cancelAlarm(for: departure) }
+        await gate.waitForRequest()
+
+        // Arrivals refresh mid-delete must not put the pending-delete alarm back in the index.
+        coordinator.rebuildAlarmIndex()
+        #expect(coordinator.alarm(for: departure) == nil)
+        #expect(await coordinator.cancelAlarm(for: departure) == false)
+
+        gate.releaseRequest()
+        #expect(await cancelTask.value == true)
+        #expect(deleteCount.value == 1)
+        #expect(coordinator.alarm(for: departure) == nil)
+    }
+
     // MARK: - Transient Toast
 
     /// The toast's own contract: the text goes up on demand, and a second signal
