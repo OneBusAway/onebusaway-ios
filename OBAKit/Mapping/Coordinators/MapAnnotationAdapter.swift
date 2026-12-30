@@ -131,6 +131,18 @@ final class MapAnnotationAdapter {
     }
 
     func displayUniqueStopAnnotations() {
+        reconcileAnnotations(notifyStopsUpdated: true)
+    }
+
+    /// Re-evaluates viewport stop culling against the retained `stopIndex` when
+    /// the camera settles, so stops excluded by an earlier viewport cap appear
+    /// immediately on pan even if the subsequent network refresh fails.
+    func refreshStopAnnotationsForViewport() {
+        guard !stops.isEmpty else { return }
+        reconcileAnnotations(notifyStopsUpdated: false)
+    }
+
+    private func reconcileAnnotations(notifyStopsUpdated: Bool) {
         guard let mapView else { return }
         if !isStopIndexSynchronized {
             stopIndex.replaceAll(with: stops)
@@ -138,27 +150,18 @@ final class MapAnnotationAdapter {
         }
         // When multiple bookmarks exist for the same stop, the last one in the bookmarks array takes precedence
         let bookmarksHash = bookmarks.dedupedByStopID()
-
         let existingAnnotations = mapView.annotations
         let existingStopIDs = Set(existingAnnotations.compactMap { ($0 as? Stop)?.id })
         let existingBookmarks = existingAnnotations.compactMap { annotation -> StopAnnotationSync.BookmarkRef? in
             guard let bookmark = annotation as? Bookmark else { return nil }
             return StopAnnotationSync.BookmarkRef(id: bookmark.id, stopID: bookmark.stopID)
         }
-        let viewport: MKCoordinateRegion?
-        if !mapView.bounds.isEmpty,
-           mapView.region.span.latitudeDelta > 0,
-           mapView.region.span.longitudeDelta > 0 {
-            viewport = mapView.region
-        } else {
-            viewport = nil
-        }
 
         let changes = StopAnnotationSync.changes(
             existingStopIDs: existingStopIDs,
             existingBookmarks: existingBookmarks,
             incomingStops: stops,
-            viewport: viewport,
+            viewport: currentViewport(for: mapView),
             maxStopCount: StopsMapLayer.defaultDensityBudget,
             spatialIndex: stopIndex,
             bookmarksByStopID: Dictionary(uniqueKeysWithValues: bookmarksHash.map { ($0.key, $0.value.id) }),
@@ -167,6 +170,38 @@ final class MapAnnotationAdapter {
             preserveStopsOutsideIncoming: searchOverridesStopLoading()
         )
 
+        if changes.isEmpty && !notifyStopsUpdated {
+            return
+        }
+
+        let affectedStopIDs = applyAnnotationChanges(
+            changes,
+            existingAnnotations: existingAnnotations,
+            bookmarksHash: bookmarksHash,
+            in: mapView
+        )
+        refreshAnnotationViews(for: affectedStopIDs)
+        if notifyStopsUpdated {
+            onStopsUpdated(stops)
+        }
+        onNotifyLayersStopMarkersChanged()
+    }
+
+    private func currentViewport(for mapView: MKMapView) -> MKCoordinateRegion? {
+        guard !mapView.bounds.isEmpty,
+              mapView.region.span.latitudeDelta > 0,
+              mapView.region.span.longitudeDelta > 0 else {
+            return nil
+        }
+        return mapView.region
+    }
+
+    private func applyAnnotationChanges(
+        _ changes: StopAnnotationSync.Changes,
+        existingAnnotations: [MKAnnotation],
+        bookmarksHash: [StopID: Bookmark],
+        in mapView: MKMapView
+    ) -> [StopID] {
         let stopsToRemove = existingAnnotations.compactMap { $0 as? Stop }
             .filter { changes.stopIDsToRemove.contains($0.id) }
         let bookmarksToRemove = existingAnnotations.compactMap { $0 as? Bookmark }
@@ -176,27 +211,31 @@ final class MapAnnotationAdapter {
         // Deselect before removing: selected annotations that leave are still
         // removed, so drop their selection first instead of handing MapKit an
         // annotation that disappears while selected.
-        for annotation in annotationsToRemove {
-            guard mapView.selectedAnnotations.contains(where: { $0 === annotation }) else { continue }
+        for annotation in annotationsToRemove where mapView.selectedAnnotations.contains(where: { $0 === annotation }) {
             mapView.deselectAnnotation(annotation, animated: false)
         }
-        mapView.removeAnnotations(annotationsToRemove)
+        if !annotationsToRemove.isEmpty {
+            mapView.removeAnnotations(annotationsToRemove)
+        }
 
         // Add bookmarks before stops: a bookmark shadows the Stop annotation
         // for the same stop ID, so it goes on first and the stop batch skips
         // that ID.
-        mapView.addAnnotations(bookmarksHash.values.filter { changes.bookmarkIDsToAdd.contains($0.id) })
-        mapView.addAnnotations(changes.stopIDsToAdd.compactMap { stopIndex.stop(forID: $0) })
+        let bookmarksToAdd = bookmarksHash.values.filter { changes.bookmarkIDsToAdd.contains($0.id) }
+        if !bookmarksToAdd.isEmpty {
+            mapView.addAnnotations(bookmarksToAdd)
+        }
+        let stopsToAdd = changes.stopIDsToAdd.compactMap { stopIndex.stop(forID: $0) }
+        if !stopsToAdd.isEmpty {
+            mapView.addAnnotations(stopsToAdd)
+        }
 
         // A bookmark↔stop identity change still needs the surviving view rebound.
         // Only the identity-diff stop IDs — not viewport removals (those annotations
         // are already gone, so scanning for them is wasted main-thread work on every
         // pan). No selected bookmark is among them: one that left was deselected above,
         // and each stop has one bookmark, so none that stayed shares its stop (#1266).
-        let affectedStopIDs = Set(bookmarksToRemove.map(\.stopID))
-        refreshAnnotationViews(for: Array(affectedStopIDs))
-        onStopsUpdated(stops)
-        onNotifyLayersStopMarkersChanged()
+        return Array(Set(bookmarksToRemove.map(\.stopID)))
     }
 
     private func refreshAnnotationViews(for affectedStopIDs: [StopID]) {

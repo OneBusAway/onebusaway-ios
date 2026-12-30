@@ -237,6 +237,9 @@ public class MapRegionManager: NSObject,
         cameraCoordinator.onRefreshBookmarkLabels = { [weak self] in
             self?.annotationAdapter.refreshBookmarkAnnotationLabels()
         }
+        cameraCoordinator.onRefreshStopAnnotationsForViewport = { [weak self] in
+            self?.annotationAdapter.refreshStopAnnotationsForViewport()
+        }
         cameraCoordinator.onRemoveStopAnnotationsPreservingSelection = { [weak self] in
             self?.annotationAdapter.removeStopAnnotationsPreservingSelection()
         }

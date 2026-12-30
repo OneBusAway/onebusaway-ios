@@ -28,11 +28,23 @@ enum StopAnnotationSync {
         var bookmarkIDsToRemove: Set<UUID>
         var stopIDsToAdd: Set<StopID>
         var bookmarkIDsToAdd: Set<UUID>
+
+        var isEmpty: Bool {
+            stopIDsToRemove.isEmpty
+                && bookmarkIDsToRemove.isEmpty
+                && stopIDsToAdd.isEmpty
+                && bookmarkIDsToAdd.isEmpty
+        }
     }
 
     /// Computes annotation diffs after culling `incomingStops` through a
-    /// `SpatialStopIndex` viewport query and priority cap
-    /// (`bookmarked > high-frequency > nearest center`).
+    /// `SpatialStopIndex` viewport query and visibility-first priority cap
+    /// (`in-viewport > band-only`, then `high-frequency > nearest center`).
+    ///
+    /// Bookmarked stops render as `Bookmark` annotations and selected
+    /// unbookmarked stops are always preserved; both are excluded from the
+    /// candidate pool before capping so bookmarks never consume stop slots
+    /// and selected stops are counted exactly once against `maxStopCount`.
     static func changes(
         existingStopIDs: Set<StopID>,
         existingBookmarks: [BookmarkRef],
@@ -50,37 +62,44 @@ enum StopAnnotationSync {
             let incomingStopIDs: Set<StopID>
             if preserveStopsOutsideIncoming || !isStopsLayerEnabled {
                 incomingStopIDs = []
-            } else if let viewport {
-                let index = spatialIndex ?? SpatialStopIndex(stops: incomingStops)
-                let bookmarkedStopIDs = Set(bookmarksByStopID.keys)
-                let culled: [Stop]
-                if let maxStopCount {
-                    let selectedUnbookmarkedCount = selectedStopIDs.subtracting(bookmarkedStopIDs).count
-                    let queryLimit = max(0, maxStopCount - selectedUnbookmarkedCount)
-                    culled = index.prioritizedStops(
-                        in: viewport,
-                        spanFactor: spanFactor,
-                        bookmarkedStopIDs: bookmarkedStopIDs,
-                        limit: queryLimit
-                    )
-                } else {
-                    culled = index.stops(in: viewport, spanFactor: spanFactor)
-                }
-                incomingStopIDs = Set(culled.map(\.id))
-            } else if let maxStopCount, incomingStops.count > maxStopCount {
-                let center = incomingStops.first?.coordinate ?? CLLocationCoordinate2D(latitude: 0, longitude: 0)
-                let bookmarkedStopIDs = Set(bookmarksByStopID.keys)
-                let selectedUnbookmarkedCount = selectedStopIDs.subtracting(bookmarkedStopIDs).count
-                let queryLimit = max(0, maxStopCount - selectedUnbookmarkedCount)
-                let culled = SpatialStopIndex.prioritize(
-                    incomingStops,
-                    center: center,
-                    bookmarkedStopIDs: bookmarkedStopIDs,
-                    limit: queryLimit
-                )
-                incomingStopIDs = Set(culled.map(\.id))
             } else {
-                incomingStopIDs = Set(incomingStops.map(\.id))
+                let bookmarkedStopIDs = Set(bookmarksByStopID.keys)
+                let selectedUnbookmarkedIDs = selectedStopIDs.subtracting(bookmarkedStopIDs)
+
+                let rawCandidates: [Stop]
+                if let viewport {
+                    let index = spatialIndex ?? SpatialStopIndex(stops: incomingStops)
+                    rawCandidates = index.stops(in: viewport, spanFactor: spanFactor)
+                } else {
+                    rawCandidates = incomingStops
+                }
+
+                if let maxStopCount {
+                    var excluded = bookmarkedStopIDs
+                    excluded.formUnion(selectedUnbookmarkedIDs)
+                    let eligibleCandidates = rawCandidates.filter { excluded.insert($0.id).inserted }
+                    let availableSlots = max(0, maxStopCount - selectedUnbookmarkedIDs.count)
+
+                    if eligibleCandidates.count > availableSlots {
+                        let center = viewport?.center
+                            ?? eligibleCandidates.first?.coordinate
+                            ?? incomingStops.first?.coordinate
+                            ?? CLLocationCoordinate2D(latitude: 0, longitude: 0)
+                        let visibleViewport = (viewport != nil && spanFactor > 1.0) ? viewport : nil
+                        let culled = SpatialStopIndex.prioritize(
+                            eligibleCandidates,
+                            center: center,
+                            visibleViewport: visibleViewport,
+                            bookmarkedStopIDs: [],
+                            limit: availableSlots
+                        )
+                        incomingStopIDs = Set(culled.map(\.id))
+                    } else {
+                        incomingStopIDs = Set(eligibleCandidates.map(\.id))
+                    }
+                } else {
+                    incomingStopIDs = Set(rawCandidates.map(\.id))
+                }
             }
 
             return changes(

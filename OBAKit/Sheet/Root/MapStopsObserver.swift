@@ -58,12 +58,13 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
     /// Evict pins beyond this multiple of the viewport span.
     private let pruneSpanFactor: Double
 
-    /// Hard cap on rendered pins (frame-rate backstop for dense metros).
+    /// Hard cap on rendered non-bookmarked pins (frame-rate backstop for dense metros).
     ///
-    /// Deliberately separate from `StopsMapLayer.densityBudget`, the UIKit layer
-    /// system's equivalent: that one is advisory (declared, never enforced by the
-    /// manager), while this one actively evicts. Retune them together if the two
-    /// surfaces should ever agree on density.
+    /// Deliberately separate from `StopsMapLayer.densityBudget` (250), which
+    /// `MapAnnotationAdapter` enforces on the UIKit map surface via
+    /// `StopAnnotationSync`. The SwiftUI panel accumulates across settles, so it
+    /// keeps a wider cap (400). Retune them together if the two surfaces should
+    /// ever agree on density.
     private let renderCap: Int
 
     /// Spatial index over accumulated stops for fast viewport culling and priority capping.
@@ -219,7 +220,11 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
         // Keep the store's ordering (deduped to each stop's winning bookmark)
         // so republished arrays are deterministic across reloads.
         bookmarks = regionBookmarks.filter { bookmarksByStopID[$0.stopID] === $0 }
-        rebuildRenderStops()
+        if pruneAccumulated() {
+            publish()
+        } else {
+            rebuildRenderStops()
+        }
     }
 
     // MARK: - MapRegionDelegate
@@ -240,25 +245,48 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
 
     // MARK: - Prune / publish
 
-    /// Evicts stops outside the viewport band / beyond the cap using `SpatialStopIndex`
-    /// (`bookmarked > high-frequency > nearest center`). Returns `true` if anything
-    /// was removed. Early-returns cheaply when nothing is out of bounds.
+    /// Evicts stops outside the viewport band and caps non-bookmarked stops to
+    /// `renderCap` using `SpatialStopIndex` (visibility-first: in-viewport
+    /// stops ahead of band-only stops, then high-frequency > nearest center).
+    /// Bookmarked stops in the band are kept without consuming `renderCap`
+    /// slots because `renderStops` excludes them (they draw as bookmark pins).
+    /// Returns `true` if anything was removed. Early-returns cheaply when
+    /// nothing is out of bounds or over cap.
     @discardableResult
     private func pruneAccumulated() -> Bool {
         guard let viewport else { return false }
 
         let inBand = stopIndex.stops(in: viewport, spanFactor: pruneSpanFactor)
-        guard inBand.count != stopIndex.count || inBand.count > renderCap else {
+        var bookmarkedInBand: [Stop] = []
+        var nonBookmarkedInBand: [Stop] = []
+        nonBookmarkedInBand.reserveCapacity(inBand.count)
+
+        for stop in inBand {
+            if bookmarkedStopIDs.contains(stop.id) {
+                bookmarkedInBand.append(stop)
+            } else {
+                nonBookmarkedInBand.append(stop)
+            }
+        }
+
+        guard inBand.count != stopIndex.count || nonBookmarkedInBand.count > renderCap else {
             return false
         }
 
-        let kept = SpatialStopIndex.prioritize(
-            inBand,
-            center: viewport.center,
-            bookmarkedStopIDs: bookmarkedStopIDs,
-            limit: renderCap
-        )
-        stopIndex.replaceAll(with: kept)
+        let keptNonBookmarked: [Stop]
+        if nonBookmarkedInBand.count > renderCap {
+            keptNonBookmarked = SpatialStopIndex.prioritize(
+                nonBookmarkedInBand,
+                center: viewport.center,
+                visibleViewport: pruneSpanFactor > 1.0 ? viewport : nil,
+                bookmarkedStopIDs: [],
+                limit: renderCap
+            )
+        } else {
+            keptNonBookmarked = nonBookmarkedInBand
+        }
+
+        stopIndex.replaceAll(with: bookmarkedInBand + keptNonBookmarked)
         return true
     }
 

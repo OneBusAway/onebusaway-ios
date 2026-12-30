@@ -15,10 +15,12 @@ import OBAKitCore
 /// A lightweight QuadTree spatial index over `Stop` coordinates supporting
 /// fast viewport queries and priority-capped culling for large metro datasets.
 ///
-/// Priority order when a viewport exceeds its render cap:
-/// 1. Bookmarked stops
-/// 2. High-frequency / rapid-transit stops (rail, subway, light rail, ferry, or `>= highFrequencyRouteThreshold` routes)
-/// 3. Nearest stops to the viewport center
+/// Priority order when a viewport band exceeds its render cap:
+/// 1. Stops inside the actual `1.0×` viewport ahead of band-only off-screen stops
+/// 2. Within each visibility group:
+///    a. Bookmarked stops
+///    b. High-frequency / rapid-transit stops (rail, subway, light rail, ferry, or `>= highFrequencyRouteThreshold` routes)
+///    c. Nearest stops to the viewport center (antimeridian-wrapped longitude distance)
 final class SpatialStopIndex {
 
     static let defaultHighFrequencyRouteThreshold = 4
@@ -32,7 +34,8 @@ final class SpatialStopIndex {
         static let world = CoordinateBounds(minLat: -90.0, maxLat: 90.0, minLon: -180.0, maxLon: 180.0)
 
         /// Builds non-wrapping query bounding boxes for `region` scaled by `spanFactor`.
-        /// Regions crossing the ±180° antimeridian split into two disjoint longitude boxes.
+        /// Regions crossing or touching the ±180° antimeridian split into two disjoint
+        /// longitude boxes so stops stored at either `-180°` or `+180°` are included.
         static func queryBoxes(for region: MKCoordinateRegion, spanFactor: Double = 1.0) -> [CoordinateBounds] {
             let factor = max(0.0, spanFactor)
             let latHalf = max(0.0, region.span.latitudeDelta * 0.5 * factor)
@@ -48,12 +51,14 @@ final class SpatialStopIndex {
             let rawMinLon = region.center.longitude - lonHalf
             let rawMaxLon = region.center.longitude + lonHalf
 
-            if rawMinLon < -180.0 {
+            if rawMinLon <= -180.0 && rawMaxLon >= 180.0 {
+                return [CoordinateBounds(minLat: minLat, maxLat: maxLat, minLon: -180.0, maxLon: 180.0)]
+            } else if rawMinLon <= -180.0 {
                 return [
                     CoordinateBounds(minLat: minLat, maxLat: maxLat, minLon: -180.0, maxLon: rawMaxLon),
                     CoordinateBounds(minLat: minLat, maxLat: maxLat, minLon: rawMinLon + 360.0, maxLon: 180.0),
                 ]
-            } else if rawMaxLon > 180.0 {
+            } else if rawMaxLon >= 180.0 {
                 return [
                     CoordinateBounds(minLat: minLat, maxLat: maxLat, minLon: rawMinLon, maxLon: 180.0),
                     CoordinateBounds(minLat: minLat, maxLat: maxLat, minLon: -180.0, maxLon: rawMaxLon - 360.0),
@@ -327,7 +332,9 @@ final class SpatialStopIndex {
     }
 
     /// Queries stops within `region` (expanded by `spanFactor`) and caps them
-    /// according to `bookmarked > high-frequency > nearest center`.
+    /// visibility-first: stops inside the actual `1.0×` viewport are always
+    /// ranked ahead of band-only off-screen stops, with
+    /// `bookmarked > high-frequency > nearest center` applied within each group.
     func prioritizedStops(
         in region: MKCoordinateRegion,
         spanFactor: Double = 1.0,
@@ -339,6 +346,7 @@ final class SpatialStopIndex {
         return Self.prioritize(
             candidates,
             center: region.center,
+            visibleViewport: spanFactor > 1.0 ? region : nil,
             bookmarkedStopIDs: bookmarkedStopIDs,
             limit: limit,
             highFrequencyRouteThreshold: highFrequencyRouteThreshold
@@ -361,16 +369,77 @@ final class SpatialStopIndex {
         }
     }
 
-    /// Selects up to `limit` stops ordered by:
+    /// Selects up to `limit` stops, ranking visibility first when `visibleViewport`
+    /// is provided so stops inside the actual `1.0×` viewport always outrank
+    /// band-only off-screen stops.
+    ///
+    /// Within each visibility group, stops are ordered by:
     /// 1. Bookmarked stops
     /// 2. High-frequency / rapid-transit stops
-    /// 3. Nearest to `center` (with `stop.id` tie-breaker)
+    /// 3. Nearest to `center` using antimeridian-wrapped longitude distance (with `stop.id` tie-breaker)
     static func prioritize(
+        _ stops: [Stop],
+        center: CLLocationCoordinate2D,
+        visibleViewport: MKCoordinateRegion? = nil,
+        bookmarkedStopIDs: Set<StopID>,
+        limit: Int,
+        highFrequencyRouteThreshold: Int = defaultHighFrequencyRouteThreshold
+    ) -> [Stop] {
+        guard limit > 0, !stops.isEmpty else { return [] }
+        guard stops.count > limit else { return stops }
+
+        guard let visibleViewport else {
+            return prioritizeGroup(
+                stops,
+                center: center,
+                bookmarkedStopIDs: bookmarkedStopIDs,
+                limit: limit,
+                highFrequencyRouteThreshold: highFrequencyRouteThreshold
+            )
+        }
+
+        let visibleBoxes = CoordinateBounds.queryBoxes(for: visibleViewport, spanFactor: 1.0)
+        var inViewport: [Stop] = []
+        var bandOnly: [Stop] = []
+        inViewport.reserveCapacity(min(stops.count, limit))
+
+        for stop in stops {
+            let coordinate = stop.coordinate
+            if visibleBoxes.contains(where: { $0.contains(coordinate) }) {
+                inViewport.append(stop)
+            } else {
+                bandOnly.append(stop)
+            }
+        }
+
+        if inViewport.count >= limit {
+            return prioritizeGroup(
+                inViewport,
+                center: center,
+                bookmarkedStopIDs: bookmarkedStopIDs,
+                limit: limit,
+                highFrequencyRouteThreshold: highFrequencyRouteThreshold
+            )
+        }
+
+        var result = inViewport
+        let remaining = limit - inViewport.count
+        result.append(contentsOf: prioritizeGroup(
+            bandOnly,
+            center: center,
+            bookmarkedStopIDs: bookmarkedStopIDs,
+            limit: remaining,
+            highFrequencyRouteThreshold: highFrequencyRouteThreshold
+        ))
+        return result
+    }
+
+    private static func prioritizeGroup(
         _ stops: [Stop],
         center: CLLocationCoordinate2D,
         bookmarkedStopIDs: Set<StopID>,
         limit: Int,
-        highFrequencyRouteThreshold: Int = defaultHighFrequencyRouteThreshold
+        highFrequencyRouteThreshold: Int
     ) -> [Stop] {
         guard limit > 0, !stops.isEmpty else { return [] }
         guard stops.count > limit else { return stops }
@@ -423,11 +492,25 @@ final class SpatialStopIndex {
         _ rhs: Stop,
         center: CLLocationCoordinate2D
     ) -> Bool {
-        let lhsDist = Stop.squaredDistance(lhs, to: center)
-        let rhsDist = Stop.squaredDistance(rhs, to: center)
+        let lhsDist = wrappedSquaredDistance(lhs, to: center)
+        let rhsDist = wrappedSquaredDistance(rhs, to: center)
         if lhsDist != rhsDist {
             return lhsDist < rhsDist
         }
         return lhs.id < rhs.id
+    }
+
+    /// Squared distance using the shortest angular longitude difference across
+    /// the ±180° antimeridian, scaled by `cos(center.latitude)`.
+    private static func wrappedSquaredDistance(
+        _ stop: Stop,
+        to center: CLLocationCoordinate2D
+    ) -> Double {
+        let coordinate = stop.coordinate
+        let dLat = coordinate.latitude - center.latitude
+        let rawDLon = abs(coordinate.longitude - center.longitude).truncatingRemainder(dividingBy: 360.0)
+        let wrappedDLon = min(rawDLon, 360.0 - rawDLon)
+        let dLon = wrappedDLon * cos(center.latitude * .pi / 180.0)
+        return dLat * dLat + dLon * dLon
     }
 }
