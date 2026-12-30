@@ -182,11 +182,16 @@ public struct GTFSRealtimeDelayReconciler: Sendable {
         stopOrder: [String]?,
         agencyID: String?
     ) -> [GTFSRTStopTimeUpdate] {
-        if let schedSeq = schedule.reconcilableStopSequence, let targetSeq = UInt32(exactly: schedSeq) {
+        let schedTargetSeq = schedule.reconcilableStopSequence.flatMap(UInt32.init(exactly:))
+        let targetSeq = schedTargetSeq ?? matchedStop?.stopSequence
+
+        if let schedTargetSeq {
             let seqMatches = tripUpdate.stopTimeUpdates
-                .filter { $0.stopSequence != nil && ($0.stopSequence ?? 0) < targetSeq }
+                .filter { $0.stopSequence.map { $0 < schedTargetSeq } ?? false }
                 .sorted { ($0.stopSequence ?? 0) < ($1.stopSequence ?? 0) }
-            if !seqMatches.isEmpty { return seqMatches }
+            if !seqMatches.isEmpty {
+                return seqMatches
+            }
         }
 
         if let order = stopOrder ?? schedule.reconcilableTripStopIDs,
@@ -194,6 +199,9 @@ public struct GTFSRealtimeDelayReconciler: Sendable {
            let myIdx = order.firstIndex(where: { Self.stopIDsMatch(feedStopID: $0, restStopID: myStopID, agencyID: agencyID) }) {
             return tripUpdate.stopTimeUpdates
                 .compactMap { update -> (index: Int, update: GTFSRTStopTimeUpdate)? in
+                    if let targetSeq, let uSeq = update.stopSequence, uSeq >= targetSeq {
+                        return nil
+                    }
                     guard let uStopID = update.stopID,
                           let uIdx = order.firstIndex(where: { Self.stopIDsMatch(feedStopID: uStopID, restStopID: $0, agencyID: agencyID) }),
                           uIdx < myIdx else {
@@ -206,7 +214,14 @@ public struct GTFSRealtimeDelayReconciler: Sendable {
         }
 
         if let matched = matchedStop, let idx = tripUpdate.stopTimeUpdates.firstIndex(where: { $0 == matched }) {
-            return Array(tripUpdate.stopTimeUpdates[0..<idx])
+            let preceding = tripUpdate.stopTimeUpdates[0..<idx]
+            if let targetSeq {
+                return preceding.filter { update in
+                    guard let uSeq = update.stopSequence else { return true }
+                    return uSeq < targetSeq
+                }
+            }
+            return Array(preceding)
         }
 
         return []
