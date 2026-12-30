@@ -878,9 +878,15 @@ jobs:
     # project.yml and OBAKit.xcodeproj. Every configured brand under Apps/
     # (excluding Shared) is checked for watch-target gating and App Intents
     # metadata parity on the same device SDK.
+    #
+    # All brands build in the shared `DerivedData` path so every brand shares
+    # compiled SwiftPM dependencies and hits the `cas-watch-*` compilation cache
+    # (CAS hits require the exact same DerivedData path). Brand-specific product
+    # bundles and intermediates are cleared before each build so nothing leaks
+    # across brands.
     - name: Build multi-brand matrix and verify App Intents parity
       if: success() || failure()
-      timeout-minutes: 35
+      timeout-minutes: 45
       run: |
         set -euo pipefail
         apps=()
@@ -890,31 +896,42 @@ jobs:
 
         [ "${#apps[@]}" -gt 0 ] || { echo "error: no white-label apps discovered" >&2; exit 1; }
 
+        matrix_out="${RUNNER_TEMP:-/tmp}/matrix-apps"
+        rm -rf "${matrix_out}"
+        mkdir -p "${matrix_out}"
+
         matrix_apps=()
         for app in "${apps[@]}"; do
           echo "==> Verifying white-label brand: ${app}"
-          if [ ! -f "Apps/${app}/watch.yml" ]; then
+          if [ -f "Apps/${app}/watch.yml" ]; then
+            scripts/generate_project "${app}" --no-watch
+          else
             scripts/generate_project "${app}"
-            scripts/assert_no_watch_target
           fi
-          scripts/generate_project "${app}" --no-watch
           scripts/assert_no_watch_target
 
-          derived_dir="DerivedData-Matrix/${app}"
+          rm -rf \
+            DerivedData/Build/Products/Debug-iphoneos/App.app \
+            DerivedData/Build/Products/Debug-iphoneos/OBAWidget.appex \
+            DerivedData/Build/Intermediates.noindex/OBAKit.build/Debug-iphoneos/App.build \
+            DerivedData/Build/Intermediates.noindex/OBAKit.build/Debug-iphoneos/OBAWidget.build
+
           xcodebuild build \
             -project 'OBAKit.xcodeproj' \
             -scheme 'App' \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath "${derived_dir}" \
-            -clonedSourcePackagesDirPath DerivedData/SourcePackages \
+            -derivedDataPath DerivedData \
             COMPILATION_CACHE_ENABLE_CACHING=YES \
             COMPILATION_CACHE_CAS_PATH="$CAS_PATH" \
             CODE_SIGNING_ALLOWED=NO \
             -quiet
-          matrix_apps+=("${derived_dir}/Build/Products/Debug-iphoneos/App.app")
+
+          mkdir -p "${matrix_out}/${app}"
+          cp -R DerivedData/Build/Products/Debug-iphoneos/App.app "${matrix_out}/${app}/App.app"
+          matrix_apps+=("${matrix_out}/${app}/App.app")
         done
 
-        scripts/check_app_intents "${matrix_apps[@]}"
+        scripts/check_app_intents --require-widget "${matrix_apps[@]}"
 
     # main only; see the build job's "Restore compilation cache". Last, so the
     # KiedyBus compile is in the cache too.

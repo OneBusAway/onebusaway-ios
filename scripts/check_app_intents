@@ -1,27 +1,47 @@
 #!/usr/bin/env python3
 #
-# Checks that a built app still exposes every App Intent, entity, query and App
-# Shortcut that OBAKit and the widget define, and that the strings tables those
+# Checks that each built bundle still exposes every App Intent, entity, query
+# and App Shortcut that its target defines, and that the strings tables those
 # phrases name sit in the same bundle as the metadata that names them.
 #
-# Usage: scripts/check_app_intents <path/to/App.app> [<path/to/OtherApp.app> ...]
+# Usage:
+#   scripts/check_app_intents [--require-widget] <path/to/App.app|OBAWidget.appex> [...]
+#   scripts/check_app_intents --test | --self-test
 #
 # Why: Xcode extracts App Intents metadata at build time into
-# Metadata.appintents/ folders in the products. Nothing fails when that
+# Metadata.appintents/ folders in each product bundle. Nothing fails when that
 # extraction quietly drops an intent: the app builds, launches and passes its
-# tests, and the action is simply gone from Shortcuts and Siri. Moving OBAKit
-# from a framework to a Swift package changes how it is linked, which is exactly
-# the kind of change that can do this. Passing multiple built .app bundles also
-# verifies metadata parity across white-label brand targets.
+# tests, and the action is simply gone from Shortcuts, Siri, widgets or Control
+# Center. Moving OBAKit from a framework to a Swift package changes how it is
+# linked, which is exactly the kind of change that can do this. Checking each
+# bundle against its own expected set ensures App.app carries the app + OBAKit
+# intents and OBAWidget.appex carries the widget extension's intents without
+# cross-bundle false positives or union masking. Passing multiple built .app
+# bundles also verifies per-bundle metadata parity across white-label brands.
 #
-# When you add, rename or remove an intent, update EXPECTED below.
+# When you add, rename or remove an intent, update EXPECTED_APP and/or
+# EXPECTED_WIDGET below.
 
+import argparse
 import json
+import os
 import pathlib
 import plistlib
+import subprocess
 import sys
 
-EXPECTED = {
+KINDS = ("actions", "entities", "queries", "autoShortcuts")
+
+SINGULAR_KIND = {
+    "actions": "action",
+    "entities": "entity",
+    "queries": "query",
+    "autoShortcuts": "autoShortcut",
+}
+
+# Expected App Intents metadata in the main app bundle (App.app):
+# app target + OBAKit package + shared control/Live Activity intents compiled into App.
+EXPECTED_APP = {
     "actions": {
         "NextDeparturesIntent",
         "NextDeparturesAtStopIntent",
@@ -34,7 +54,38 @@ EXPECTED = {
         "NextDeparturesCardIntent",
         "NextDeparturesSnippetIntent",
         "RefreshNextDeparturesIntent",
-        # OBAWidget
+        # Compiled into both App and OBAWidget so Control Center controls and
+        # Live Activity buttons can invoke the app process.
+        "OpenBookmarkControlIntent",
+        "TrackTripControlIntent",
+        "EndLiveActivityIntent",
+        "RefreshLiveActivityIntent",
+    },
+    "entities": {
+        "BookmarkEntity",
+        "StopEntity",
+        "RouteEntity",
+        "TripDestinationEntity",
+    },
+    "queries": {
+        "BookmarkEntityQuery",
+        "StopEntityQuery",
+        "RouteEntityQuery",
+        "TripDestinationEntityQuery",
+    },
+    "autoShortcuts": {
+        "NextDeparturesIntent",
+        "NextDeparturesAtStopIntent",
+        "PlanTripIntent",
+        "SearchIntent",
+        "TrackBookmarkIntent",
+    },
+}
+
+# Expected App Intents metadata in the widget extension bundle (OBAWidget.appex):
+# widget + control + shared Live Activity intents compiled into OBAWidget.
+EXPECTED_WIDGET = {
+    "actions": {
         "ConfigurationAppIntent",
         "RefreshWidgetIntent",
         "NextBookmarkPageIntent",
@@ -45,20 +96,33 @@ EXPECTED = {
         "EndLiveActivityIntent",
         "RefreshLiveActivityIntent",
     },
-    "entities": {"BookmarkEntity", "StopEntity", "RouteEntity", "TripDestinationEntity", "ControlBookmarkEntity", "WidgetBookmarkGroupEntity"},
-    "queries": {"BookmarkEntityQuery", "StopEntityQuery", "RouteEntityQuery", "TripDestinationEntityQuery", "ControlBookmarkEntityQuery", "WidgetBookmarkGroupEntityQuery"},
-    "autoShortcuts": {"NextDeparturesIntent", "NextDeparturesAtStopIntent", "PlanTripIntent", "SearchIntent", "TrackBookmarkIntent"},
+    "entities": {
+        "ControlBookmarkEntity",
+        "WidgetBookmarkGroupEntity",
+    },
+    "queries": {
+        "ControlBookmarkEntityQuery",
+        "WidgetBookmarkGroupEntityQuery",
+    },
+    "autoShortcuts": set(),
+}
+
+EXPECTED_BUNDLES = {
+    "app": EXPECTED_APP,
+    "widget": EXPECTED_WIDGET,
 }
 
 # Queries compiled only when device-only frameworks (e.g. VisualIntelligence) exist in the SDK.
 SDK_CONDITIONAL_QUERIES = {"StopVisualIntelligenceQuery"}
+
+WIDGET_EXTENSION_POINT = "com.apple.widgetkit-extension"
 
 
 def keys(value):
     """actionsdata stores some collections as dicts keyed by identifier."""
     if isinstance(value, dict):
         return set(value)
-    return {item.get("identifier") for item in value or []}
+    return {item.get("identifier") for item in value or [] if item.get("identifier")}
 
 
 def string_tables(node, found):
@@ -81,99 +145,193 @@ def module_name(mangled):
     return mangled[digits:digits + length]
 
 
-def app_identity(app: pathlib.Path):
-    """Returns (label, platform) from Info.plist when present, falling back to directory cues."""
-    info_plist = app / "Info.plist"
+def load_info_plist(bundle: pathlib.Path):
+    """Loads Info.plist from a bundle if present and readable."""
+    info_plist = bundle / "Info.plist"
     if info_plist.is_file():
         try:
             with info_plist.open("rb") as f:
-                info = plistlib.load(f)
-            bundle_id = info.get("CFBundleIdentifier")
-            display = info.get("CFBundleDisplayName") or info.get("CFBundleName")
-            platforms = info.get("CFBundleSupportedPlatforms") or []
-            platform = platforms[0] if platforms else None
-            label = f"{display} ({bundle_id})" if display and bundle_id else (bundle_id or display or app.name)
-            return label, platform
+                data = plistlib.load(f)
+            if isinstance(data, dict):
+                return data
         except Exception:
             pass
-    return app.name, None
+    return {}
 
 
-def inspect_app(app: pathlib.Path):
-    """Inspects one built .app bundle and returns (report_dict, problems_list)."""
-    # A Debug build embeds OBAKitTests.xctest, which merges its own copy of the
-    # metadata. It never ships, so only the app and its extensions count.
-    metadata = sorted(
-        m for m in app.rglob("Metadata.appintents/extract.actionsdata")
-        if not any(part.endswith(".xctest") for part in m.parts)
-    )
-    label, platform = app_identity(app)
-    if not metadata:
-        return None, [f"{label}: no App Intents metadata anywhere in {app}"]
+def app_identity(bundle: pathlib.Path):
+    """Returns (label, platform) from Info.plist when present, falling back to directory cues."""
+    info = load_info_plist(bundle)
+    if info:
+        bundle_id = info.get("CFBundleIdentifier")
+        display = info.get("CFBundleDisplayName") or info.get("CFBundleName")
+        platforms = info.get("CFBundleSupportedPlatforms") or []
+        platform = platforms[0] if platforms else None
+        label = f"{display} ({bundle_id})" if display and bundle_id else (bundle_id or display or bundle.name)
+        return label, platform
+    return bundle.name, None
 
-    found = {kind: set() for kind in EXPECTED}
-    tables = set()
+
+def is_widget_extension(bundle: pathlib.Path) -> bool:
+    """Returns True if the given .appex bundle is a WidgetKit extension."""
+    if bundle.suffix != ".appex":
+        return False
+    info = load_info_plist(bundle)
+    extension = info.get("NSExtension")
+    if isinstance(extension, dict):
+        point = extension.get("NSExtensionPointIdentifier")
+        if point is not None:
+            return point == WIDGET_EXTENSION_POINT
+    return bundle.name == "OBAWidget.appex"
+
+
+def inspect_bundle(bundle: pathlib.Path, role: str, root_app: pathlib.Path, label: str):
+    """Inspects one bundle (.app or .appex) against its role's expected metadata."""
     problems = []
+    rel_bundle = bundle.relative_to(root_app.parent)
+    metadata_path = bundle / "Metadata.appintents" / "extract.actionsdata"
 
-    for path in metadata:
-        data = json.loads(path.read_text())
-        bundle = path.parent.parent
-        found["actions"] |= keys(data.get("actions"))
-        found["entities"] |= keys(data.get("entities"))
-        found["queries"] |= keys(data.get("queries"))
-        found["autoShortcuts"] |= {s.get("actionIdentifier") for s in data.get("autoShortcuts") or []}
+    if not metadata_path.is_file():
+        problems.append(
+            f"{label} [{role}] ({rel_bundle}): missing Metadata.appintents/extract.actionsdata"
+        )
+        return None, problems
 
-        # The system resolves a phrase's `table` in the bundle that carries the
-        # metadata. If the metadata lands in one bundle and the .strings in
-        # another, the shortcut shows its raw key, or nothing.
-        bundle_tables = string_tables(data, set())
-        tables |= bundle_tables
-        for table in sorted(bundle_tables):
-            if not list(bundle.glob(f"en.lproj/{table}.strings")):
+    rel_meta = metadata_path.relative_to(root_app.parent)
+    data = json.loads(metadata_path.read_text(encoding="utf-8"))
+    found = {
+        "actions": keys(data.get("actions")),
+        "entities": keys(data.get("entities")),
+        "queries": keys(data.get("queries")),
+        "autoShortcuts": {
+            s.get("actionIdentifier")
+            for s in (data.get("autoShortcuts") or [])
+            if s.get("actionIdentifier")
+        },
+    }
+
+    # The system resolves a phrase's `table` in the bundle that carries the
+    # metadata. If the metadata lands in one bundle and the .strings in
+    # another, the shortcut shows its raw key, or nothing.
+    bundle_tables = string_tables(data, set())
+    for table in sorted(bundle_tables):
+        if not list(bundle.glob(f"en.lproj/{table}.strings")):
+            problems.append(
+                f"{label} [{role}]: {rel_meta} names strings table '{table}', "
+                f"but {rel_bundle}/en.lproj/{table}.strings does not exist"
+            )
+
+    # `extract.packagedata` lists the AppIntentsPackage types the bundle
+    # includes. The indexer (linkd) looks for each one's metadata in the
+    # framework named after its module, and if any is missing it rejects
+    # the whole bundle: "Bundle did not provide any metadata sources". A
+    # Swift package target has no framework metadata of its own (Xcode
+    # merges it into the app), so including its package does exactly that.
+    packagedata = metadata_path.parent / "extract.packagedata"
+    if packagedata.is_file():
+        for mangled in json.loads(packagedata.read_text(encoding="utf-8")).get("includes") or []:
+            module = module_name(mangled)
+            candidates = [
+                b / "Frameworks" / f"{module}.framework" / "Metadata.appintents"
+                for b in (bundle, root_app)
+            ]
+            if not any(c.is_dir() for c in candidates):
                 problems.append(
-                    f"{label}: {path.relative_to(app.parent)} names strings table '{table}', "
-                    f"but {bundle.relative_to(app.parent)}/en.lproj/{table}.strings does not exist"
+                    f"{label} [{role}]: {packagedata.relative_to(root_app.parent)} includes {mangled}, "
+                    f"but no {module}.framework carries Metadata.appintents; the system will "
+                    f"ignore every intent in {bundle.name}"
                 )
 
-        # `extract.packagedata` lists the AppIntentsPackage types the bundle
-        # includes. The indexer (linkd) looks for each one's metadata in the
-        # framework named after its module, and if any is missing it rejects
-        # the whole bundle: "Bundle did not provide any metadata sources". A
-        # Swift package target has no framework metadata of its own (Xcode
-        # merges it into the app), so including its package does exactly that.
-        packagedata = path.parent / "extract.packagedata"
-        if packagedata.exists():
-            for mangled in json.loads(packagedata.read_text()).get("includes") or []:
-                module = module_name(mangled)
-                candidates = [
-                    b / "Frameworks" / f"{module}.framework" / "Metadata.appintents"
-                    for b in (bundle, app)
-                ]
-                if not any(c.is_dir() for c in candidates):
-                    problems.append(
-                        f"{label}: {packagedata.relative_to(app.parent)} includes {mangled}, but no "
-                        f"{module}.framework carries Metadata.appintents; the system will "
-                        f"ignore every intent in {bundle.name}"
-                    )
+    expected_for_role = EXPECTED_BUNDLES.get(role)
+    if expected_for_role is not None:
+        for kind in KINDS:
+            singular = SINGULAR_KIND[kind]
+            for name in sorted(expected_for_role[kind] - found[kind]):
+                problems.append(f"{label} [{role}] ({bundle.name}): missing {singular}: {name}")
 
-    for kind, expected in EXPECTED.items():
-        singular = kind[:-1] if kind != "queries" else "query"
-        for name in sorted(expected - found[kind]):
-            problems.append(f"{label}: missing {singular}: {name}")
+    bundle_report = {
+        "role": role,
+        "bundle": bundle,
+        "metadata": metadata_path,
+        "found": found,
+        "tables": bundle_tables,
+    }
+    return bundle_report, problems
+
+
+def inspect_app(target: pathlib.Path, require_widget: bool = False):
+    """Inspects one built .app (and any embedded widget .appex) or standalone .appex."""
+    target = target.resolve()
+    if not target.is_dir():
+        return None, [f"{target}: bundle directory does not exist"]
+
+    label, platform = app_identity(target)
+    problems = []
+    bundles = {}
+
+    if target.suffix == ".appex":
+        role = "widget" if is_widget_extension(target) else "extension"
+        bundle_report, bundle_problems = inspect_bundle(target, role, target, label)
+        problems.extend(bundle_problems)
+        if bundle_report is not None:
+            bundles[role] = bundle_report
+    else:
+        # Inspect the main app bundle against EXPECTED_APP.
+        app_report, app_problems = inspect_bundle(target, "app", target, label)
+        problems.extend(app_problems)
+        if app_report is not None:
+            bundles["app"] = app_report
+
+        # Inspect embedded extensions in PlugIns/ (ignoring Debug-embedded *.xctest bundles).
+        plugins_dir = target / "PlugIns"
+        embedded_extensions = (
+            sorted(p for p in plugins_dir.glob("*.appex") if p.is_dir())
+            if plugins_dir.is_dir()
+            else []
+        )
+        widget_extensions = [ext for ext in embedded_extensions if is_widget_extension(ext)]
+
+        if widget_extensions:
+            for ext in widget_extensions:
+                widget_report, widget_problems = inspect_bundle(ext, "widget", target, label)
+                problems.extend(widget_problems)
+                if widget_report is not None:
+                    if "widget" not in bundles:
+                        bundles["widget"] = widget_report
+                    else:
+                        # Merge if a future app embeds multiple WidgetKit extensions.
+                        for kind in KINDS:
+                            bundles["widget"]["found"][kind] |= widget_report["found"][kind]
+                        bundles["widget"]["tables"] |= widget_report["tables"]
+        elif require_widget:
+            problems.append(
+                f"{label}: missing embedded widget extension in {target.name}/PlugIns"
+            )
+
+        # Validate strings tables and packagedata for any other embedded .appex carrying metadata.
+        for ext in embedded_extensions:
+            if ext in widget_extensions:
+                continue
+            if (ext / "Metadata.appintents" / "extract.actionsdata").is_file():
+                _, ext_problems = inspect_bundle(ext, f"extension:{ext.stem}", target, label)
+                problems.extend(ext_problems)
+
+    if not bundles:
+        if not problems:
+            problems.append(f"{label}: no App Intents metadata anywhere in {target}")
+        return None, problems
 
     report = {
         "label": label,
         "platform": platform,
-        "app": app,
-        "metadata": metadata,
-        "found": found,
-        "tables": tables,
+        "app": target,
+        "bundles": bundles,
     }
     return report, problems
 
 
 def check_parity(reports):
-    """Verifies that all inspected brand apps expose identical App Intents metadata."""
+    """Verifies that all inspected brand apps expose identical per-bundle App Intents metadata."""
     if len(reports) < 2:
         return []
 
@@ -183,66 +341,142 @@ def check_parity(reports):
     mixed_platforms = len(platforms) > 1
 
     for other in reports[1:]:
-        for kind in sorted(EXPECTED):
-            base_set = set(baseline["found"][kind])
-            other_set = set(other["found"][kind])
-            if kind == "queries" and mixed_platforms:
-                base_set -= SDK_CONDITIONAL_QUERIES
-                other_set -= SDK_CONDITIONAL_QUERIES
-
-            missing_in_other = sorted(base_set - other_set)
-            extra_in_other = sorted(other_set - base_set)
-            if missing_in_other:
-                problems.append(
-                    f"parity mismatch ({baseline['label']} vs {other['label']}): "
-                    f"{other['label']} is missing {kind}: {', '.join(missing_in_other)}"
-                )
-            if extra_in_other:
-                problems.append(
-                    f"parity mismatch ({baseline['label']} vs {other['label']}): "
-                    f"{other['label']} has extra {kind}: {', '.join(extra_in_other)}"
-                )
-
-        missing_tables = sorted(baseline["tables"] - other["tables"])
-        extra_tables = sorted(other["tables"] - baseline["tables"])
-        if missing_tables:
+        base_roles = set(baseline["bundles"])
+        other_roles = set(other["bundles"])
+        missing_roles = sorted(base_roles - other_roles)
+        extra_roles = sorted(other_roles - base_roles)
+        if missing_roles:
             problems.append(
                 f"parity mismatch ({baseline['label']} vs {other['label']}): "
-                f"{other['label']} is missing strings tables: {', '.join(missing_tables)}"
+                f"{other['label']} is missing bundle(s): {', '.join(missing_roles)}"
             )
-        if extra_tables:
+        if extra_roles:
             problems.append(
                 f"parity mismatch ({baseline['label']} vs {other['label']}): "
-                f"{other['label']} has extra strings tables: {', '.join(extra_tables)}"
+                f"{other['label']} has extra bundle(s): {', '.join(extra_roles)}"
             )
+
+        for role in sorted(base_roles & other_roles):
+            base_bundle = baseline["bundles"][role]
+            other_bundle = other["bundles"][role]
+            for kind in KINDS:
+                base_set = set(base_bundle["found"][kind])
+                other_set = set(other_bundle["found"][kind])
+                if role == "app" and kind == "queries" and mixed_platforms:
+                    base_set -= SDK_CONDITIONAL_QUERIES
+                    other_set -= SDK_CONDITIONAL_QUERIES
+
+                missing_in_other = sorted(base_set - other_set)
+                extra_in_other = sorted(other_set - base_set)
+                if missing_in_other:
+                    problems.append(
+                        f"parity mismatch [{role}] ({baseline['label']} vs {other['label']}): "
+                        f"{other['label']} is missing {kind}: {', '.join(missing_in_other)}"
+                    )
+                if extra_in_other:
+                    problems.append(
+                        f"parity mismatch [{role}] ({baseline['label']} vs {other['label']}): "
+                        f"{other['label']} has extra {kind}: {', '.join(extra_in_other)}"
+                    )
+
+            missing_tables = sorted(base_bundle["tables"] - other_bundle["tables"])
+            extra_tables = sorted(other_bundle["tables"] - base_bundle["tables"])
+            if missing_tables:
+                problems.append(
+                    f"parity mismatch [{role}] ({baseline['label']} vs {other['label']}): "
+                    f"{other['label']} is missing strings tables: {', '.join(missing_tables)}"
+                )
+            if extra_tables:
+                problems.append(
+                    f"parity mismatch [{role}] ({baseline['label']} vs {other['label']}): "
+                    f"{other['label']} has extra strings tables: {', '.join(extra_tables)}"
+                )
 
     return problems
 
 
-def main():
-    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
-        sys.exit("Usage: scripts/check_app_intents <path/to/App.app> [<path/to/OtherApp.app> ...]")
+def run_self_tests() -> int:
+    """Runs the fixture test suite in scripts/test_check_app_intents.py."""
+    test_file = pathlib.Path(__file__).resolve().parent / "test_check_app_intents.py"
+    if not test_file.is_file():
+        print(f"error: self-test suite not found at {test_file}", file=sys.stderr)
+        return 1
+    env = dict(os.environ)
+    env["_CHECK_APP_INTENTS_SELF_TEST"] = "1"
+    result = subprocess.run(
+        [sys.executable, "-m", "unittest", "-v", str(test_file)],
+        env=env,
+    )
+    return result.returncode
 
-    apps = [pathlib.Path(arg) for arg in sys.argv[1:]]
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(
+        prog="scripts/check_app_intents",
+        description=(
+            "Verify per-bundle App Intents metadata and cross-brand parity for "
+            "built .app / .appex bundles."
+        ),
+    )
+    parser.add_argument(
+        "bundles",
+        nargs="*",
+        help="Path(s) to built App.app and/or OBAWidget.appex bundle(s).",
+    )
+    parser.add_argument(
+        "--require-widget",
+        action="store_true",
+        help="Fail if a checked .app bundle does not embed a WidgetKit .appex extension.",
+    )
+    parser.add_argument(
+        "--test",
+        "--self-test",
+        dest="self_test",
+        action="store_true",
+        help="Run fixture self-tests verifying valid and failing app/widget bundles.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+
+    if args.self_test:
+        if args.bundles:
+            sys.exit("error: --test cannot be combined with bundle paths")
+        sys.exit(run_self_tests())
+
+    if not args.bundles:
+        sys.exit(
+            "Usage: scripts/check_app_intents [--require-widget] "
+            "<path/to/App.app|OBAWidget.appex> [...]"
+        )
+
+    targets = [pathlib.Path(arg) for arg in args.bundles]
     reports = []
     problems = []
 
-    for app in apps:
-        report, app_problems = inspect_app(app)
-        problems.extend(app_problems)
+    for target in targets:
+        report, target_problems = inspect_app(target, require_widget=args.require_widget)
+        problems.extend(target_problems)
         if report is None:
             continue
         reports.append(report)
 
-        if len(apps) > 1:
+        if len(targets) > 1:
             print(f"Checking {report['label']}:")
-        for path in report["metadata"]:
-            print(f"  read {path.relative_to(app.parent)}")
-        for kind in EXPECTED:
-            print(f"  {kind}: {', '.join(sorted(report['found'][kind])) or '(none)'}")
+        resolved_target = report["app"]
+        for role in sorted(report["bundles"]):
+            bundle_report = report["bundles"][role]
+            rel_meta = bundle_report["metadata"].relative_to(resolved_target.parent)
+            print(f"  [{role}] read {rel_meta}")
+            for kind in KINDS:
+                print(f"    {kind}: {', '.join(sorted(bundle_report['found'][kind])) or '(none)'}")
 
-    if len(reports) == len(apps) and len(reports) > 1:
+    if len(reports) == len(targets) and len(reports) > 1:
         problems.extend(check_parity(reports))
+
+    sys.stdout.flush()
 
     if problems:
         for problem in problems:
@@ -250,7 +484,7 @@ def main():
         sys.exit(1)
 
     if len(reports) > 1:
-        print(f"App Intents metadata OK (parity verified across {len(reports)} apps)")
+        print(f"App Intents metadata OK (parity verified across {len(reports)} bundles)")
     else:
         print("App Intents metadata OK")
 

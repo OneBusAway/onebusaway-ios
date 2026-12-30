@@ -422,8 +422,8 @@ run_whitelabel_checks() {
     scripts/validate_privacy_manifests
     scripts/validate_privacy_manifests --self-test
   fi
-  if [ -f "scripts/test_check_app_intents.py" ]; then
-    python3 -m unittest scripts/test_check_app_intents.py
+  if [ -x "scripts/check_app_intents" ]; then
+    scripts/check_app_intents --test
   fi
   log_success "White-label configuration checks passed."
 }
