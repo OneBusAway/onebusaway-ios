@@ -16,7 +16,7 @@ enum RegionStopSyncPolicy {
         case skip
         case full
 
-        /// Ask agencies with stored `If-None-Match` / `If-Modified-Since` validators.
+        /// Ask maglev agencies with stored `If-None-Match` / `If-Modified-Since` validators.
         case conditional
     }
 
@@ -56,6 +56,8 @@ enum RegionStopSyncPolicy {
             if sinceSuccess >= fullSyncInterval {
                 return .full
             }
+            // Only maglev syncs persist validators; Java regions have no stored
+            // validators and stay on the weekly `fullSyncInterval` cadence.
             if state.hasConditionalValidators, sinceAttempt >= conditionalCheckInterval {
                 return .conditional
             }

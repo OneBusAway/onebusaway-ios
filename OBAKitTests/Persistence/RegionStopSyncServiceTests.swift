@@ -23,9 +23,15 @@ final class RegionStopSyncServiceTests {
     private let clock = SendableBox(Date(timeIntervalSince1970: 1_790_000_000))
     private let earlier = Date(timeIntervalSince1970: 1_789_000_000)
 
-    private func makeService(batchSize: Int = 500) -> RegionStopSyncService {
+    private func makeService(batchSize: Int = 500, skipMultiAgencyMaglev: Bool = true) -> RegionStopSyncService {
         let clock = clock
-        return RegionStopSyncService(repository: repository, appVersion: "26.5", now: { clock.value }, batchSize: batchSize)
+        return RegionStopSyncService(
+            repository: repository,
+            appVersion: "26.5",
+            now: { clock.value },
+            batchSize: batchSize,
+            skipMultiAgencyMaglev: skipMultiAgencyMaglev
+        )
     }
 
     private func stop(_ id: StopID) -> Stop {
@@ -571,15 +577,13 @@ final class RegionStopSyncServiceTests {
         return Data(json.utf8)
     }
 
-    @Test func `MockDataLoader verifies conditional headers per agency, 304 refreshes timestamp without DB churn, and 200 replaces ETag atomically`() async throws {
-        let dataLoader = MockDataLoader(testName: "conditional-sync")
+    @Test func `Java server via MockDataLoader ignores response validators, skips daily conditional checks, and does full 200 sync after seven days`() async throws {
+        let dataLoader = MockDataLoader(testName: "java-no-conditional-sync")
         let restService = makeRESTService(dataLoader: dataLoader)
         let service = makeService()
 
         let agenciesData = try emptyAgenciesPayload(ids: ["agency_a", "agency_b"])
         let configJavaData = Fixtures.loadData(file: "config-java.json")
-        let stopsADataV1 = stopPayload(id: "agency_a_1", name: "Stop A1")
-        let stopsBDataV1 = stopPayload(id: "agency_b_1", name: "Stop B1")
 
         let initialRequests = Mutex<[String: URLRequest]>([:])
         mockResponse(on: dataLoader, path: "/api/where/agencies-with-coverage.json", data: agenciesData)
@@ -587,17 +591,211 @@ final class RegionStopSyncServiceTests {
         mockResponse(
             on: dataLoader,
             path: "/api/where/stops-for-agency/agency_a.json",
-            data: stopsADataV1,
+            data: stopPayload(id: "agency_a_1", name: "Stop A1"),
+            headers: ["ETag": "\"java-etag-a-1\"", "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"]
+        ) { req in initialRequests.withLock { $0["agency_a"] = req } }
+        mockResponse(
+            on: dataLoader,
+            path: "/api/where/stops-for-agency/agency_b.json",
+            data: stopPayload(id: "agency_b_1", name: "Stop B1"),
+            headers: ["ETag": "\"java-etag-b-1\"", "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"]
+        ) { req in initialRequests.withLock { $0["agency_b"] = req } }
+
+        // 1. Initial Java sync writes stops via 200 OK but persists no conditional validators.
+        #expect(await service.sync(regionID: 1, using: restService))
+        let firstState = try #require(try repository.syncState(regionId: 1))
+        #expect(firstState.outcome == .complete)
+        #expect(firstState.etag == nil)
+        #expect(firstState.lastModified == nil)
+        #expect(firstState.agencyValidators.isEmpty)
+        #expect(!firstState.hasConditionalValidators)
+        #expect(initialRequests.withLock { $0["agency_a"]?.value(forHTTPHeaderField: "If-None-Match") } == nil)
+        #expect(initialRequests.withLock { $0["agency_b"]?.value(forHTTPHeaderField: "If-Modified-Since") } == nil)
+        #expect(try cachedIDs() == ["agency_a_1", "agency_b_1"])
+
+        // 2. After 24 hours, no conditional check is scheduled and zero network requests are made.
+        clock.value = clock.value.addingTimeInterval(86_400)
+        #expect(RegionStopSyncPolicy.decision(for: firstState, now: clock.value, appVersion: "26.5") == .skip)
+        dataLoader.removeMappedResponses()
+        let nextDayRequests = Mutex<Int>(0)
+        mockResponse(on: dataLoader, path: "/api/where/", data: Data()) { _ in
+            nextDayRequests.withLock { $0 += 1 }
+        }
+        #expect(await !service.sync(regionID: 1, using: restService))
+        #expect(nextDayRequests.withLock { $0 } == 0)
+
+        // 3. After 7 days, a full 200 sync runs with no conditional headers and still persists no validators.
+        clock.value = clock.value.addingTimeInterval(6 * 86_400)
+        #expect(RegionStopSyncPolicy.decision(for: firstState, now: clock.value, appVersion: "26.5") == .full)
+        dataLoader.removeMappedResponses()
+        let weeklyRequests = Mutex<[String: URLRequest]>([:])
+        mockResponse(on: dataLoader, path: "/api/where/agencies-with-coverage.json", data: agenciesData)
+        mockResponse(on: dataLoader, path: "/api/where/config.json", data: configJavaData)
+        mockResponse(
+            on: dataLoader,
+            path: "/api/where/stops-for-agency/agency_a.json",
+            data: stopPayload(id: "agency_a_2", name: "Stop A2"),
+            headers: ["ETag": "\"java-etag-a-2\"", "Last-Modified": "Mon, 08 Jan 2024 00:00:00 GMT"]
+        ) { req in weeklyRequests.withLock { $0["agency_a"] = req } }
+        mockResponse(
+            on: dataLoader,
+            path: "/api/where/stops-for-agency/agency_b.json",
+            data: stopPayload(id: "agency_b_2", name: "Stop B2"),
+            headers: ["ETag": "\"java-etag-b-2\"", "Last-Modified": "Mon, 08 Jan 2024 00:00:00 GMT"]
+        ) { req in weeklyRequests.withLock { $0["agency_b"] = req } }
+
+        #expect(await service.sync(regionID: 1, using: restService))
+        #expect(weeklyRequests.withLock { $0["agency_a"]?.value(forHTTPHeaderField: "If-None-Match") } == nil)
+        #expect(weeklyRequests.withLock { $0["agency_a"]?.value(forHTTPHeaderField: "If-Modified-Since") } == nil)
+        #expect(weeklyRequests.withLock { $0["agency_b"]?.value(forHTTPHeaderField: "If-None-Match") } == nil)
+        #expect(weeklyRequests.withLock { $0["agency_b"]?.value(forHTTPHeaderField: "If-Modified-Since") } == nil)
+
+        let weeklyState = try #require(try repository.syncState(regionId: 1))
+        #expect(weeklyState.outcome == .complete)
+        #expect(weeklyState.etag == nil)
+        #expect(weeklyState.lastModified == nil)
+        #expect(weeklyState.agencyValidators.isEmpty)
+        #expect(!weeklyState.hasConditionalValidators)
+        #expect(try cachedIDs() == ["agency_a_2", "agency_b_2"])
+    }
+
+    @Test func `Java server with stale stored validators sends no conditional headers and clears them on sync`() async throws {
+        let staleState = RegionStopSyncState(
+            regionId: 1,
+            outcome: .complete,
+            lastAttemptAt: clock.value.addingTimeInterval(-86_400),
+            lastSuccessAt: clock.value.addingTimeInterval(-86_400),
+            etag: "\"stale-etag\"",
+            appVersion: "26.5",
+            publishedSyncID: nil,
+            lastModified: "Mon, 01 Jan 2024 00:00:00 GMT",
+            agencyValidators: ["1": AgencySyncValidator(etag: "\"stale-etag\"", lastModified: "Mon, 01 Jan 2024 00:00:00 GMT")]
+        )
+        try repository.saveSyncState(staleState)
+
+        let fetcher = FakeStopsForAgencyFetcher(
+            agencyIDs: ["1"],
+            maglev: false,
+            answers: ["1": .success(.stops([stop("1_fresh")], etag: "\"java-random-etag\"", lastModified: "Tue, 02 Jan 2024 00:00:00 GMT"))]
+        )
+        #expect(await makeService().sync(regionID: 1, using: fetcher))
+        #expect(await fetcher.calls == ["agencies", "config", "stops 1"])
+
+        let clearedState = try #require(try repository.syncState(regionId: 1))
+        #expect(clearedState.etag == nil)
+        #expect(clearedState.lastModified == nil)
+        #expect(clearedState.agencyValidators.isEmpty)
+        #expect(!clearedState.hasConditionalValidators)
+        #expect(RegionStopSyncPolicy.decision(for: clearedState, now: clock.value.addingTimeInterval(86_400), appVersion: "26.5") == .skip)
+    }
+
+    @Test func `Maglev server via MockDataLoader persists validators, refreshes 304 without DB churn, and replaces ETag atomically on 200`() async throws {
+        let dataLoader = MockDataLoader(testName: "maglev-single-agency-conditional-sync")
+        let restService = makeRESTService(dataLoader: dataLoader)
+        let service = makeService()
+
+        let agenciesData = try emptyAgenciesPayload(ids: ["agency_a"])
+        let configMaglevData = Fixtures.loadData(file: "config-maglev.json")
+
+        let initialRequests = Mutex<[String: URLRequest]>([:])
+        mockResponse(on: dataLoader, path: "/api/where/agencies-with-coverage.json", data: agenciesData)
+        mockResponse(on: dataLoader, path: "/api/where/config.json", data: configMaglevData)
+        mockResponse(
+            on: dataLoader,
+            path: "/api/where/stops-for-agency/agency_a.json",
+            data: stopPayload(id: "agency_a_1", name: "Stop A1"),
+            headers: ["ETag": "\"etag-a-1\"", "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"]
+        ) { req in initialRequests.withLock { $0["agency_a"] = req } }
+
+        // 1. Initial maglev sync sends no conditional headers and persists validators.
+        #expect(await service.sync(regionID: 1, using: restService))
+        let firstSyncTime = clock.value
+        let firstState = try #require(try repository.syncState(regionId: 1))
+        let firstSyncID = try #require(firstState.publishedSyncID)
+        #expect(firstState.etag == "\"etag-a-1\"")
+        #expect(firstState.lastModified == "Mon, 01 Jan 2024 00:00:00 GMT")
+        #expect(firstState.agencyValidators["agency_a"] == AgencySyncValidator(etag: "\"etag-a-1\"", lastModified: "Mon, 01 Jan 2024 00:00:00 GMT"))
+        #expect(initialRequests.withLock { $0["agency_a"]?.value(forHTTPHeaderField: "If-None-Match") } == nil)
+        #expect(initialRequests.withLock { $0["agency_a"]?.value(forHTTPHeaderField: "If-Modified-Since") } == nil)
+        #expect(try cachedIDs() == ["agency_a_1"])
+
+        // 2. Re-sync after 1 day sends If-None-Match and If-Modified-Since; 304 refreshes lastAttemptAt with zero stop/route DB churn.
+        clock.value = clock.value.addingTimeInterval(86_400)
+        #expect(RegionStopSyncPolicy.decision(for: firstState, now: clock.value, appVersion: "26.5") == .conditional)
+        dataLoader.removeMappedResponses()
+        let resyncRequests = Mutex<[String: URLRequest]>([:])
+        mockResponse(on: dataLoader, path: "/api/where/agencies-with-coverage.json", data: agenciesData)
+        mockResponse(on: dataLoader, path: "/api/where/config.json", data: configMaglevData)
+        mockResponse(on: dataLoader, path: "/api/where/stops-for-agency/agency_a.json", data: Data(), statusCode: 304) { req in
+            resyncRequests.withLock { $0["agency_a"] = req }
+        }
+
+        let stopTableObserver = StopTableWriteObserver()
+        database.dbQueue.add(transactionObserver: stopTableObserver)
+
+        let wroteOn304 = await service.sync(regionID: 1, using: restService)
+        #expect(!wroteOn304)
+        #expect(stopTableObserver.stopOrRouteEvents == 0)
+
+        let capturedA = try #require(resyncRequests.withLock { $0["agency_a"] })
+        #expect(capturedA.value(forHTTPHeaderField: "If-None-Match") == "\"etag-a-1\"")
+        #expect(capturedA.value(forHTTPHeaderField: "If-Modified-Since") == "Mon, 01 Jan 2024 00:00:00 GMT")
+
+        let stateAfter304 = try #require(try repository.syncState(regionId: 1))
+        #expect(stateAfter304.outcome == .complete)
+        #expect(stateAfter304.lastAttemptAt == clock.value)
+        #expect(stateAfter304.lastSuccessAt == firstSyncTime)
+        #expect(stateAfter304.publishedSyncID == firstSyncID)
+        #expect(stateAfter304.agencyValidators == firstState.agencyValidators)
+
+        // 3. Re-sync another day later with 200 OK replaces ETag, Last-Modified, and stops atomically.
+        clock.value = clock.value.addingTimeInterval(86_400)
+        dataLoader.removeMappedResponses()
+        mockResponse(on: dataLoader, path: "/api/where/agencies-with-coverage.json", data: agenciesData)
+        mockResponse(on: dataLoader, path: "/api/where/config.json", data: configMaglevData)
+        mockResponse(
+            on: dataLoader,
+            path: "/api/where/stops-for-agency/agency_a.json",
+            data: stopPayload(id: "agency_a_2", name: "Stop A2"),
+            headers: ["ETag": "\"etag-a-2\"", "Last-Modified": "Wed, 03 Jan 2024 00:00:00 GMT"]
+        )
+
+        #expect(await service.sync(regionID: 1, using: restService))
+        let stateAfter200 = try #require(try repository.syncState(regionId: 1))
+        #expect(stateAfter200.outcome == .complete)
+        #expect(stateAfter200.lastAttemptAt == clock.value)
+        #expect(stateAfter200.lastSuccessAt == clock.value)
+        #expect(stateAfter200.publishedSyncID != firstSyncID)
+        #expect(stateAfter200.etag == "\"etag-a-2\"")
+        #expect(stateAfter200.lastModified == "Wed, 03 Jan 2024 00:00:00 GMT")
+        #expect(stateAfter200.agencyValidators["agency_a"] == AgencySyncValidator(etag: "\"etag-a-2\"", lastModified: "Wed, 03 Jan 2024 00:00:00 GMT"))
+        #expect(try cachedIDs() == ["agency_a_2"])
+    }
+
+    @Test func `Multi-agency maglev via MockDataLoader verifies per-agency conditional headers, all-304 renewal, and atomic 200 replacement`() async throws {
+        let dataLoader = MockDataLoader(testName: "maglev-multi-agency-conditional-sync")
+        let restService = makeRESTService(dataLoader: dataLoader)
+        let service = makeService(skipMultiAgencyMaglev: false)
+
+        let agenciesData = try emptyAgenciesPayload(ids: ["agency_a", "agency_b"])
+        let configMaglevData = Fixtures.loadData(file: "config-maglev.json")
+
+        let initialRequests = Mutex<[String: URLRequest]>([:])
+        mockResponse(on: dataLoader, path: "/api/where/agencies-with-coverage.json", data: agenciesData)
+        mockResponse(on: dataLoader, path: "/api/where/config.json", data: configMaglevData)
+        mockResponse(
+            on: dataLoader,
+            path: "/api/where/stops-for-agency/agency_a.json",
+            data: stopPayload(id: "agency_a_1", name: "Stop A1"),
             headers: ["ETag": "\"etag-a-1\"", "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"]
         ) { req in initialRequests.withLock { $0["agency_a"] = req } }
         mockResponse(
             on: dataLoader,
             path: "/api/where/stops-for-agency/agency_b.json",
-            data: stopsBDataV1,
+            data: stopPayload(id: "agency_b_1", name: "Stop B1"),
             headers: ["ETag": "\"etag-b-1\"", "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"]
         ) { req in initialRequests.withLock { $0["agency_b"] = req } }
 
-        // 1. Initial sync sends no conditional headers and persists per-(region, agency) validators.
         #expect(await service.sync(regionID: 1, using: restService))
         let firstSyncTime = clock.value
         let firstState = try #require(try repository.syncState(regionId: 1))
@@ -610,12 +808,11 @@ final class RegionStopSyncServiceTests {
         #expect(initialRequests.withLock { $0["agency_b"]?.value(forHTTPHeaderField: "If-Modified-Since") } == nil)
         #expect(try cachedIDs() == ["agency_a_1", "agency_b_1"])
 
-        // 2. Re-sync after 1 day sends If-None-Match and If-Modified-Since for each agency; 304 refreshes lastAttemptAt with zero stop/route DB churn.
         clock.value = clock.value.addingTimeInterval(86_400)
         dataLoader.removeMappedResponses()
         let resyncRequests = Mutex<[String: URLRequest]>([:])
         mockResponse(on: dataLoader, path: "/api/where/agencies-with-coverage.json", data: agenciesData)
-        mockResponse(on: dataLoader, path: "/api/where/config.json", data: configJavaData)
+        mockResponse(on: dataLoader, path: "/api/where/config.json", data: configMaglevData)
         mockResponse(on: dataLoader, path: "/api/where/stops-for-agency/agency_a.json", data: Data(), statusCode: 304) { req in
             resyncRequests.withLock { $0["agency_a"] = req }
         }
@@ -626,8 +823,7 @@ final class RegionStopSyncServiceTests {
         let stopTableObserver = StopTableWriteObserver()
         database.dbQueue.add(transactionObserver: stopTableObserver)
 
-        let wroteOn304 = await service.sync(regionID: 1, using: restService)
-        #expect(!wroteOn304)
+        #expect(await !service.sync(regionID: 1, using: restService))
         #expect(stopTableObserver.stopOrRouteEvents == 0)
 
         let capturedA = try #require(resyncRequests.withLock { $0["agency_a"] })
@@ -644,11 +840,10 @@ final class RegionStopSyncServiceTests {
         #expect(stateAfter304.publishedSyncID == firstSyncID)
         #expect(stateAfter304.agencyValidators == firstState.agencyValidators)
 
-        // 3. Re-sync another day later with 200 OK replaces ETag, Last-Modified, and stops atomically.
         clock.value = clock.value.addingTimeInterval(86_400)
         dataLoader.removeMappedResponses()
         mockResponse(on: dataLoader, path: "/api/where/agencies-with-coverage.json", data: agenciesData)
-        mockResponse(on: dataLoader, path: "/api/where/config.json", data: configJavaData)
+        mockResponse(on: dataLoader, path: "/api/where/config.json", data: configMaglevData)
         mockResponse(
             on: dataLoader,
             path: "/api/where/stops-for-agency/agency_a.json",
@@ -678,6 +873,7 @@ final class RegionStopSyncServiceTests {
     @Test func `A failed 200 publication keeps previous ETag and Last-Modified intact`() async throws {
         let initial = FakeStopsForAgencyFetcher(
             agencyIDs: ["1"],
+            maglev: true,
             answers: ["1": .success(.stops([stop("1_v1")], etag: "\"v1\"", lastModified: "Mon, 01 Jan 2024 00:00:00 GMT"))]
         )
         let service = makeService()
@@ -697,6 +893,7 @@ final class RegionStopSyncServiceTests {
 
         let updated = FakeStopsForAgencyFetcher(
             agencyIDs: ["1"],
+            maglev: true,
             answers: ["1": .success(.stops([stop("1_v2")], etag: "\"v2\"", lastModified: "Tue, 02 Jan 2024 00:00:00 GMT"))]
         )
         #expect(await !service.sync(regionID: 1, using: updated))
@@ -711,37 +908,69 @@ final class RegionStopSyncServiceTests {
         #expect(try cachedIDs() == ["1_v1"])
     }
 
-    @Test func `Mixed multi-agency 304 and 200 carries over unchanged agency stops and updates modified agency validator`() async throws {
+    @Test func `Mixed multi-agency 304 and 200 carries over only 304 agency stops and drops stops deleted by 200 agency`() async throws {
         let first = FakeStopsForAgencyFetcher(
             agencyIDs: ["1", "2"],
+            maglev: true,
             answers: [
-                "1": .success(.stops([stop("1_a")], etag: "\"1-v1\"", lastModified: nil)),
-                "2": .success(.stops([stop("2_b")], etag: "\"2-v1\"", lastModified: nil))
+                "1": .success(.stops([stop("1_a")], etag: "\"1-v1\"", lastModified: "Mon, 01 Jan 2024 00:00:00 GMT")),
+                "2": .success(.stops([stop("2_b"), stop("2_kept")], etag: "\"2-v1\"", lastModified: nil))
             ]
         )
-        let service = makeService()
+        let service = makeService(skipMultiAgencyMaglev: false)
         #expect(await service.sync(regionID: 1, using: first))
+        let firstSyncTime = clock.value
+        #expect(try cachedIDs() == ["1_a", "2_b", "2_kept"])
 
+        // Sync 2: agency 1 answers 304; agency 2 answers 200, dropping 2_b and adding 2_c.
         clock.value = clock.value.addingTimeInterval(86_400)
         let second = FakeStopsForAgencyFetcher(
             agencyIDs: ["1", "2"],
+            maglev: true,
             answers: [
                 "1": .success(.notModified),
-                "2": .success(.stops([stop("2_c")], etag: "\"2-v2\"", lastModified: nil))
+                "2": .success(.stops([stop("2_kept"), stop("2_c")], etag: "\"2-v2\"", lastModified: nil))
             ]
         )
         #expect(await service.sync(regionID: 1, using: second))
         #expect(await second.calls == [
             "agencies",
             "config",
-            "stops 1 if-none-match \"1-v1\"",
+            "stops 1 if-none-match \"1-v1\" if-modified-since Mon, 01 Jan 2024 00:00:00 GMT",
             "stops 2 if-none-match \"2-v1\""
         ])
-        #expect(try cachedIDs() == ["1_a", "2_b", "2_c"])
+        #expect(try cachedIDs() == ["1_a", "2_c", "2_kept"])
 
-        let state = try #require(try repository.syncState(regionId: 1))
-        #expect(state.agencyValidators["1"] == AgencySyncValidator(etag: "\"1-v1\"", lastModified: nil))
-        #expect(state.agencyValidators["2"] == AgencySyncValidator(etag: "\"2-v2\"", lastModified: nil))
+        let stateAfterSecond = try #require(try repository.syncState(regionId: 1))
+        #expect(stateAfterSecond.lastSuccessAt == firstSyncTime)
+        #expect(stateAfterSecond.agencyValidators["1"] == AgencySyncValidator(etag: "\"1-v1\"", lastModified: "Mon, 01 Jan 2024 00:00:00 GMT"))
+        #expect(stateAfterSecond.agencyValidators["2"] == AgencySyncValidator(etag: "\"2-v2\"", lastModified: nil))
+
+        // Sync 3: agency 1 answers 304 again (verifying agencyId carried over); agency 2 drops 2_c and 2_kept.
+        clock.value = clock.value.addingTimeInterval(86_400)
+        let third = FakeStopsForAgencyFetcher(
+            agencyIDs: ["1", "2"],
+            maglev: true,
+            answers: [
+                "1": .success(.notModified),
+                "2": .success(.stops([stop("2_d")], etag: "\"2-v3\"", lastModified: nil))
+            ]
+        )
+        #expect(await service.sync(regionID: 1, using: third))
+        #expect(try cachedIDs() == ["1_a", "2_d"])
+
+        // Sync 4: agency 1 answers 304; agency 2 returns 200 with empty list, dropping its final stop.
+        clock.value = clock.value.addingTimeInterval(86_400)
+        let fourth = FakeStopsForAgencyFetcher(
+            agencyIDs: ["1", "2"],
+            maglev: true,
+            answers: [
+                "1": .success(.notModified),
+                "2": .success(.stops([], etag: "\"2-v4\"", lastModified: nil))
+            ]
+        )
+        #expect(await service.sync(regionID: 1, using: fourth))
+        #expect(try cachedIDs() == ["1_a"])
     }
 }
 

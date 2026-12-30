@@ -60,6 +60,13 @@ final class StopCacheDatabaseMigrationTests: OBATestCase {
             let indexes = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'index'")
             #expect(indexes.contains("idx_cachedStop_code_nocase"))
             #expect(indexes.contains("idx_cachedStopSync_code_nocase"))
+            #expect(indexes.contains("idx_cachedStopSync_agency"))
+            #expect(indexes.contains("idx_cachedRouteSync_agency"))
+
+            let stagedStopColumns = try db.columns(in: "cachedStopSync").map(\.name)
+            #expect(stagedStopColumns.contains("agencyId"))
+            let stagedRouteColumns = try db.columns(in: "cachedRouteSync").map(\.name)
+            #expect(stagedRouteColumns.contains("agencyId"))
         }
     }
 
@@ -116,6 +123,10 @@ final class StopCacheDatabaseMigrationTests: OBATestCase {
             #expect(columns.contains("publishedSyncID"))
             #expect(columns.contains("lastModified"))
             #expect(columns.contains("agencyValidators"))
+            let stagedStopColumns = try db.columns(in: "cachedStopSync").map(\.name)
+            #expect(stagedStopColumns.contains("agencyId"))
+            let stagedRouteColumns = try db.columns(in: "cachedRouteSync").map(\.name)
+            #expect(stagedRouteColumns.contains("agencyId"))
             let outcome = try String.fetchOne(db, sql: "SELECT outcome FROM regionStopSync WHERE regionId = 1")
             #expect(outcome == "complete")
         }
@@ -134,6 +145,13 @@ final class StopCacheDatabaseMigrationTests: OBATestCase {
             let indexes = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'index'")
             #expect(indexes.contains("idx_cachedStop_code_nocase"))
             #expect(indexes.contains("idx_cachedStopSync_code_nocase"))
+            #expect(indexes.contains("idx_cachedStopSync_agency"))
+            #expect(indexes.contains("idx_cachedRouteSync_agency"))
+
+            let stagedStopColumns = try db.columns(in: "cachedStopSync").map(\.name)
+            #expect(stagedStopColumns.contains("agencyId"))
+            let stagedRouteColumns = try db.columns(in: "cachedRouteSync").map(\.name)
+            #expect(stagedRouteColumns.contains("agencyId"))
         }
     }
 

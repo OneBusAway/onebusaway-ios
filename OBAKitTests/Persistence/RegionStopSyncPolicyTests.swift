@@ -48,6 +48,7 @@ struct RegionStopSyncPolicyTests {
     }
 
     @Test func `A Java region's complete sync lasts seven days`() {
+        #expect(decision(state(.complete, attemptAgo: day, successAgo: day)) == .skip)
         #expect(decision(state(.complete, attemptAgo: 7 * day - 1, successAgo: 7 * day - 1)) == .skip)
         #expect(decision(state(.complete, attemptAgo: 7 * day, successAgo: 7 * day)) == .full)
     }
@@ -58,7 +59,7 @@ struct RegionStopSyncPolicyTests {
         #expect(decision(state(.complete, attemptAgo: day, successAgo: 7 * day, etag: "3f9a")) == .full)
     }
 
-    @Test func `A region with Last-Modified or per-agency validators checks conditionally after a day`() {
+    @Test func `A maglev region with Last-Modified or per-agency validators checks conditionally after a day`() {
         #expect(decision(state(.complete, attemptAgo: day, successAgo: day, lastModified: "Wed, 21 Oct 2015 07:28:00 GMT")) == .conditional)
         #expect(decision(state(.complete, attemptAgo: day, successAgo: day, agencyValidators: ["2": AgencySyncValidator(etag: "e2")])) == .conditional)
     }

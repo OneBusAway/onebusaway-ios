@@ -21,6 +21,13 @@ struct AgencySyncValidator: Codable, Equatable, Sendable {
         self.lastModified = lastModified?.isEmpty == true ? nil : lastModified
     }
 
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedETag = try container.decodeIfPresent(String.self, forKey: .etag)
+        let decodedLastModified = try container.decodeIfPresent(String.self, forKey: .lastModified)
+        self.init(etag: decodedETag, lastModified: decodedLastModified)
+    }
+
     var isEmpty: Bool {
         etag == nil && lastModified == nil
     }
@@ -60,12 +67,13 @@ struct RegionStopSyncState: Codable, Equatable, Sendable, FetchableRecord, Persi
     /// before the 30-day purge would remove them. Nil until the first one.
     let lastSuccessAt: Date?
 
-    /// Feed fingerprint from the first agency of the last complete sync, sent
-    /// back as `If-None-Match` when no per-agency entry overrides it.
+    /// maglev's feed fingerprint from the first agency of the last complete sync,
+    /// sent back as `If-None-Match` when no per-agency entry overrides it. Always
+    /// nil for Java servers, whose ETag changes on every response.
     let etag: String?
 
-    /// HTTP `Last-Modified` header from the first agency of the last complete
-    /// sync, sent back as `If-Modified-Since`.
+    /// maglev's HTTP `Last-Modified` header from the first agency of the last
+    /// complete sync, sent back as `If-Modified-Since`. Always nil for Java servers.
     let lastModified: String?
 
     /// The app version that recorded this, so an update re-probes a server
@@ -76,8 +84,9 @@ struct RegionStopSyncState: Codable, Equatable, Sendable, FetchableRecord, Persi
     /// become visible when this marker is published, not while they are written.
     let publishedSyncID: String?
 
-    /// Per-agency conditional validators (`ETag` and `Last-Modified`), keyed by
-    /// `agencyID` and scoped to this `regionId` row.
+    /// Per-agency conditional validators (`ETag` and `Last-Modified`) for maglev
+    /// servers, keyed by `agencyID` and scoped to this `regionId` row. Always empty
+    /// for Java servers, whose ETag changes on every response and never answers 304.
     let agencyValidators: [String: AgencySyncValidator]
 
     init(
@@ -108,11 +117,14 @@ struct RegionStopSyncState: Codable, Equatable, Sendable, FetchableRecord, Persi
         outcome = try container.decode(Outcome.self, forKey: .outcome)
         lastAttemptAt = try container.decode(Date.self, forKey: .lastAttemptAt)
         lastSuccessAt = try container.decodeIfPresent(Date.self, forKey: .lastSuccessAt)
-        etag = try container.decodeIfPresent(String.self, forKey: .etag)
-        lastModified = try container.decodeIfPresent(String.self, forKey: .lastModified)
+        let decodedETag = try container.decodeIfPresent(String.self, forKey: .etag)
+        etag = decodedETag?.isEmpty == true ? nil : decodedETag
+        let decodedLastModified = try container.decodeIfPresent(String.self, forKey: .lastModified)
+        lastModified = decodedLastModified?.isEmpty == true ? nil : decodedLastModified
         appVersion = try container.decode(String.self, forKey: .appVersion)
         publishedSyncID = try container.decodeIfPresent(String.self, forKey: .publishedSyncID)
-        agencyValidators = try container.decodeIfPresent([String: AgencySyncValidator].self, forKey: .agencyValidators) ?? [:]
+        let decodedValidators = try container.decodeIfPresent([String: AgencySyncValidator].self, forKey: .agencyValidators) ?? [:]
+        agencyValidators = decodedValidators.filter { !$0.value.isEmpty }
     }
 
     var hasConditionalValidators: Bool {

@@ -40,8 +40,10 @@ extension RESTAPIService {
     ///   ``APIError/meansStopsForAgencyUnsupported``.
     /// - Parameters:
     ///   - id: The agency ID.
-    ///   - etag: Sent as `If-None-Match`.
-    ///   - lastModified: Sent as `If-Modified-Since`.
+    ///   - etag: Sent as `If-None-Match`. Only maglev's ETag identifies the data:
+    ///     the Java server's changes on every response.
+    ///   - lastModified: Sent as `If-Modified-Since`. Only persisted for maglev
+    ///     servers; Java regions stay on the weekly cadence without conditional checks.
     /// - throws: ``APIError`` or a decoding error, unchanged, so the caller can
     ///   tell a server without the endpoint from a request that failed.
     nonisolated func getStopsForAgency(id: String, ifNoneMatch etag: String? = nil, ifModifiedSince lastModified: String? = nil) async throws -> StopsForAgencyResult {

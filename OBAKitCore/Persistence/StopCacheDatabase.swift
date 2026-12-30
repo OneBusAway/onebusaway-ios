@@ -365,12 +365,30 @@ public final class StopCacheDatabase: Sendable {
             }
         }
 
-        // v7: Per-agency conditional sync validators (ETag and Last-Modified) on regionStopSync.
+        // v7: Per-agency conditional sync validators (ETag and Last-Modified) on regionStopSync,
+        // plus agencyId on staged sync tables so mixed 304/200 syncs carry over only stops and
+        // routes belonging to 304-answering agencies and drop stops deleted by 200 agencies.
         migrator.registerMigration("v7_conditionalAgencySync") { db in
             try db.alter(table: "regionStopSync") { t in
                 t.add(column: "lastModified", .text)
                 t.add(column: "agencyValidators", .text).notNull().defaults(to: "{}")
             }
+            try db.alter(table: "cachedStopSync") { t in
+                t.add(column: "agencyId", .text)
+            }
+            try db.create(
+                index: "idx_cachedStopSync_agency",
+                on: "cachedStopSync",
+                columns: ["syncID", "regionId", "agencyId"]
+            )
+            try db.alter(table: "cachedRouteSync") { t in
+                t.add(column: "agencyId", .text)
+            }
+            try db.create(
+                index: "idx_cachedRouteSync_agency",
+                on: "cachedRouteSync",
+                columns: ["syncID", "regionId", "agencyId"]
+            )
         }
 
         return migrator
