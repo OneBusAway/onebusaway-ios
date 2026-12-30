@@ -342,4 +342,28 @@ struct TransitAlertTimeframeTests {
         )
         #expect(lines(alert.activePeriods, now: tuesday) == lines([futurePeriod], now: tuesday))
     }
+
+    @Test func `An unbounded period mixed with an ended period does not claim the alert ended`() throws {
+        let ended = try period(christmasStart, christmasEnd)
+        let unbounded = try period(nil, nil)
+
+        #expect(lines([unbounded, ended], now: monday).isEmpty)
+
+        let alert = try agencyAlert(
+            periods: [
+                timeRange(start: nil, end: nil),
+                timeRange(start: 1_798_110_000, end: 1_798_282_800)
+            ],
+            entities: [entity(agencyID: "40")]
+        )
+        #expect(alert.isActive(at: monday))
+        #expect(lines(alert.activePeriods, now: monday).isEmpty)
+    }
+
+    @Test func `An unbounded period mixed with a current bounded period still shows the bounded timeframe`() throws {
+        let current = try period(christmasStart, christmasEnd)
+        let unbounded = try period(nil, nil)
+
+        #expect(lines([unbounded, current], now: christmasDay) == ["In effect until \(stamp(christmasEnd))"])
+    }
 }

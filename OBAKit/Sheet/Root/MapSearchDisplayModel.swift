@@ -9,6 +9,7 @@
 
 import Foundation
 import MapKit
+import Observation
 import SwiftUI
 import OBAKitCore
 
@@ -19,7 +20,8 @@ import OBAKitCore
 /// mutates an `MKMapView` directly. The SwiftUI panel has no such view to mutate, so
 /// the same decisions are expressed as state here and rendered by `MapPanelRootView`.
 @MainActor
-final class MapSearchDisplayModel: ObservableObject {
+@Observable
+final class MapSearchDisplayModel {
 
     /// Everything the map builder needs for a displayed route, resolved once so it
     /// isn't re-derived on every body evaluation. `body` re-runs on unrelated state
@@ -63,12 +65,12 @@ final class MapSearchDisplayModel: ObservableObject {
         }
     }
 
-    @Published private(set) var display: Display = .none
-    @Published private(set) var cameraTarget: CameraTarget?
+    private(set) var display: Display = .none
+    private(set) var cameraTarget: CameraTarget?
 
-    /// Whether the camera is in as far as ambient stops need. Published only when
+    /// Whether the camera is in as far as ambient stops need. Changes only when
     /// that threshold is crossed, not on every camera settle.
-    @Published private(set) var isZoomedInForStops = false
+    private(set) var isZoomedInForStops = false
 
     /// Whether the drawn route's stops are on the map. Only from the zoom ambient
     /// stops appear at: further out, where pins would bury the line and its
@@ -97,7 +99,7 @@ final class MapSearchDisplayModel: ObservableObject {
     /// seconds after it was drawn, while its sheet sat there still visible.
     ///
     /// The route stack is the actual record of what's on screen, so ask it.
-    @Published private(set) var owner: AppSheetRoute?
+    private(set) var owner: AppSheetRoute?
 
     /// The vehicles of the drawn route, for as long as its line is drawn.
     private var vehiclesModel: RouteVehiclesModel?
