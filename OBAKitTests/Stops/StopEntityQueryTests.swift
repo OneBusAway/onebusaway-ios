@@ -10,6 +10,7 @@
 import AppIntents
 import CoreLocation
 import Foundation
+import Synchronization
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -60,6 +61,34 @@ final class StopEntityQueryTests: OBATestCase {
         let bookmark = Bookmark(name: name, regionIdentifier: regionID, arrivalDeparture: arrivalDeparture, stop: stop)
         try #require(bookmark.isTripBookmark)
         return bookmark
+    }
+
+    @Test func `Shortcut parameters refresh for recent stops and bookmarks from the app's store`() {
+        let region = Fixtures.pugetSoundRegion
+        let regionID = region.regionIdentifier
+        let stop = makeStop(id: "1_75403", name: "3rd Ave & Pine St", regionID: regionID)
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        let suite = userDefaultsSuiteName
+        let snapshots = Mutex([[StopID]]())
+        let refresher = AppShortcutParametersRefresher(userDataStore: store) {
+            guard let defaults = UserDefaults(suiteName: suite) else { return }
+            let reader = UserDefaultsStore(userDefaults: defaults)
+            let stops = StopEntityMapping.suggested(bookmarks: reader.bookmarks, recentStops: reader.recentStops, regionID: regionID)
+            snapshots.withLock { $0.append(stops.map(\.stopID)) }
+        }
+
+        withExtendedLifetime(refresher) {
+            store.addRecentStop(stop, region: region)
+            store.delete(recentStop: stop)
+            store.addRecentStop(stop, region: region)
+            store.deleteAllRecentStops()
+            store.add(Bookmark(name: "Work", regionIdentifier: regionID, stop: stop))
+            let other = UserDefaultsStore(userDefaults: userDefaults)
+            NotificationCenter.default.post(name: .recentStopsDidChange, object: other)
+            NotificationCenter.default.post(name: .bookmarksDidChange, object: other)
+        }
+
+        #expect(snapshots.withLock { $0 } == [[], [stop.id], [], [stop.id], [], [stop.id]])
     }
 
     @Test func `Missing app group or nil UserDefaults returns empty results`() async throws {
