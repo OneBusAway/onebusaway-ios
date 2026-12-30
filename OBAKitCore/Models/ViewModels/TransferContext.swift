@@ -64,6 +64,13 @@ public struct TransferContext: Equatable, Hashable, Sendable {
         return .from(arrivalDeparture: arrivalDeparture, arrivalDate: arrivalDate)
     }
 
+    /// Returns `self` when `tripID` is a connecting trip, or `nil` when `tripID`
+    /// matches `fromTripID` (the inbound trip itself) so the rider's own bus never
+    /// gets a self-transfer badge.
+    public func forConnectingTrip(_ tripID: TripIdentifier) -> TransferContext? {
+        fromTripID == tripID ? nil : self
+    }
+
     /// Evaluates connection slack between inbound `arrivalTime` and an outbound departure.
     public enum Feasibility: Equatable, Sendable {
         /// Connecting departure leaves before the inbound trip arrives.

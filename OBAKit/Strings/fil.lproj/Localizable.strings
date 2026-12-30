@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "Buksan";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "Lahat";
+"agency_alerts_controller.timing.current" = "Kasalukuyan";
+"agency_alerts_controller.timing.upcoming" = "Paparating";
+"agency_alerts_controller.timing.empty_current" = "Walang kasalukuyang alerto";
+"agency_alerts_controller.timing.empty_upcoming" = "Walang paparating na alerto";
+"agency_alerts_controller.timing.label" = "Panahon ng alerto";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Mga Alerto";
 
@@ -749,6 +757,9 @@
 /* Error shown on the Nearby Stops screen when no API service is configured (e.g. no region selected). */
 "nearby_stops_controller.no_api_service_error" = "Walang available na serbisyo ng data ng transit. Pakipili ng rehiyon sa Mga Setting.";
 
+/* Offline label for Nearby Stops loaded from the device cache */
+"nearby_stops_controller.showing_saved_stops" = "Ipinapakita ang mga naka-save na hintuan";
+
 /* The title of the Nearby Stops controller. */
 "nearby_stops_controller.title" = "Mga Kalapit na Hintuan";
 
@@ -1055,6 +1066,9 @@
 /* Default direction label when no headsign is available */
 "schedule_view.direction_number_fmt" = "Direksyon %d";
 
+/* Notice above a timetable when the server reports its static transit feed has expired */
+"schedule.expired_data" = "Nag-expire na ang datos ng iskedyul ng rehiyong ito.";
+
 /* Error message shown when the schedule-for-route API endpoint is not available on the server. */
 "schedule_view.feature_not_supported" = "Hindi available ang timetable para sa rehiyong ito. Hindi sinusuportahan ng server ng ahensya ng transit ang feature na ito.";
 
@@ -1066,6 +1080,9 @@
 
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "Walang nahanap na hintuan para sa direksyong ito";
+
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "Walang nakaiskedyul na biyahe para sa direksyong ito";
 
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "Papunta sa: %@";
@@ -1588,6 +1605,9 @@
 /* Accessibility label for schedule type picker */
 "stop_schedule_view.accessibility.choose_schedule_type" = "Pumili sa pagitan ng iskedyul ng hintuan at buong iskedyul ng ruta";
 
+/* Formatted arrival time shown in the stop schedule for arrival-only trips where boarding is not available. %@ is the formatted time, e.g. 'Arrives 8:15 AM'. */
+"stop_schedule_view.arrives_at_fmt" = "Darating %@";
+
 /* Label for date picker in schedule view */
 "stop_schedule_view.date" = "Petsa";
 
@@ -1602,6 +1622,9 @@
 
 /* Label for route picker in schedule view */
 "stop_schedule_view.route" = "Ruta";
+
+/* Notice when a stop timetable is read from the device because the server could not be reached */
+"stop_schedule_view.saved_timetable" = "Ipinapakita ang naka-save na iskedyul";
 
 /* Title for the stop schedule toggle */
 "stop_schedule_view.stop_schedule" = "Iskedyul ng Hintuan";
@@ -2156,6 +2179,9 @@
 /* Status of a service with no upcoming service day */
 "on_demand.status.closed" = "Sarado";
 
+/* Status of an upcoming service day whose advance booking deadline has passed */
+"on_demand.window_closed" = "Sarado ang booking";
+
 /* Tag for a service booked the same day */
 "on_demand.tag.same_day" = "Booking sa parehong araw";
 
@@ -2527,6 +2553,9 @@
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "Digri Fahrenheit (°F)";
 
+"settings_controller.backup_section.export" = "I-export ang Backup Archive";
+"settings_controller.backup_section.import" = "I-import ang Backup Archive";
+"settings_controller.backup_section.import_success" = "Naibalik na ang backup.";
 "trip.transfer.comfortable_fmt" = "%d min na paglipat";
 "trip.transfer.tight_fmt" = "Masikip na %d min na paglipat";
 "trip.transfer.missed" = "Hindi naabutan ang koneksyon";

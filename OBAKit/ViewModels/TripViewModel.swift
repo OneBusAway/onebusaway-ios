@@ -154,7 +154,7 @@ class TripViewModel {
         self.application = application
         self.tripConvertible = tripConvertible
         self.destinationStopID = destinationStopID
-        self.transferContext = transferContext
+        self.transferContext = transferContext?.forConnectingTrip(tripConvertible.tripID)
     }
 
     isolated deinit {

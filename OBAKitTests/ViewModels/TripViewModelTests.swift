@@ -651,5 +651,81 @@ final class TripViewModelTests: OBATestCase {
         #expect(received?.0.tripID == departure.tripID)
         #expect(received?.1 == expectedContext)
     }
+
+    @Test @MainActor
+    func `Opening the inbound trip drops transferContext in StopPageActionPresenter and TripViewModel`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Data(), statusCode: 500) { request in
+            request.url?.path.contains("/api/where/arrival-and-departure-for-stop") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+
+        let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures_1_29270.json")
+        let inboundDeparture = try #require(arrivals.arrivalsAndDepartures.first)
+        let connectingDeparture = try #require(arrivals.arrivalsAndDepartures.first { $0.tripID != inboundDeparture.tripID })
+
+        let transferContext = TransferContext(
+            arrivalTime: inboundDeparture.arrivalDepartureDate,
+            fromRouteShortName: inboundDeparture.routeShortName,
+            fromTripHeadsign: inboundDeparture.tripHeadsign ?? "",
+            fromTripID: inboundDeparture.tripID
+        )
+
+        let stopVM = StopViewModel(environment: app, stopID: inboundDeparture.stopID, transferContext: transferContext)
+        let presenter = StopPageActionPresenter(application: app, presentingController: { nil })
+        var received: [(TripIdentifier, TransferContext?)] = []
+        presenter.onShowTripInSheet = { ad, ctx in
+            received.append((ad.tripID, ctx))
+        }
+
+        let navigation = presenter.makeNavigationHandler(viewModel: stopVM)
+        navigation.showTrip(inboundDeparture)
+        navigation.showTrip(connectingDeparture)
+        // Also verify direct showTripPage callers (e.g. StopPageViewController context menu) drop self-transfer.
+        presenter.showTripPage(for: inboundDeparture, originTitle: "Stop", transferContext: transferContext)
+
+        #expect(received.count == 3)
+        #expect(received[0].0 == inboundDeparture.tripID)
+        #expect(received[0].1 == nil)
+        #expect(received[1].0 == connectingDeparture.tripID)
+        #expect(received[1].1 == transferContext)
+        #expect(received[2].0 == inboundDeparture.tripID)
+        #expect(received[2].1 == nil)
+
+        // TripViewModel itself also guards against self-transfer context and produces no badge on stopList.
+        let tripData = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        let details = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<TripDetails>.self, from: tripData).entry
+        let stopIndex = 2
+        let stopTime = details.stopTimes[stopIndex]
+        let scheduled = try #require(stopTime.arrivalDate)
+        let sameTripDeparture = ArrivalDeparture(
+            predicted: true,
+            predictedArrival: scheduled,
+            predictedDeparture: scheduled,
+            routeID: "1_100002",
+            scheduledArrival: scheduled,
+            scheduledDeparture: scheduled,
+            serviceDate: details.serviceDate,
+            stopID: stopTime.stopID,
+            stopSequence: stopIndex,
+            tripID: details.tripID
+        )
+        let selfContext = TransferContext(
+            arrivalTime: scheduled,
+            fromRouteShortName: "10",
+            fromTripHeadsign: "Capitol Hill",
+            fromTripID: details.tripID
+        )
+        let tripVM = TripViewModel(
+            application: app,
+            tripConvertible: TripConvertible(arrivalDeparture: sameTripDeparture),
+            transferContext: selfContext
+        )
+        tripVM.loadData()
+        await tripVM.loadDataTask?.value
+
+        #expect(tripVM.transferContext == nil)
+        #expect(tripVM.stopList.rows.allSatisfy { $0.transferFeasibility == nil })
+    }
 }
 

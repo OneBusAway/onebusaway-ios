@@ -177,4 +177,51 @@ struct TransferWindowEvaluationTests {
         #expect(model.rows[stopIndex].transferFeasibility == .comfortable(minutes: 4))
         #expect(model.rows[0].transferFeasibility == nil)
     }
+
+    @Test func `TripStopListModel.make drops transferContext for the inbound trip itself`() throws {
+        let data = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        let details = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<TripDetails>.self, from: data).entry
+        let stopIndex = 2
+        let stopTime = details.stopTimes[stopIndex]
+        let scheduled = try #require(stopTime.arrivalDate)
+
+        let inboundDeparture = ArrivalDeparture(
+            predicted: true,
+            predictedArrival: scheduled,
+            predictedDeparture: scheduled,
+            routeID: "1_100002",
+            scheduledArrival: scheduled,
+            scheduledDeparture: scheduled,
+            serviceDate: details.serviceDate,
+            stopID: stopTime.stopID,
+            stopSequence: stopIndex,
+            tripID: details.tripID
+        )
+        let selfTransferContext = TransferContext(
+            arrivalTime: scheduled,
+            fromRouteShortName: "10",
+            fromTripHeadsign: "Capitol Hill",
+            fromTripID: details.tripID
+        )
+
+        #expect(selfTransferContext.forConnectingTrip(details.tripID) == nil)
+        #expect(selfTransferContext.forConnectingTrip("other-trip") == selfTransferContext)
+
+        let unknownOriginContext = TransferContext(
+            arrivalTime: scheduled,
+            fromRouteShortName: "10",
+            fromTripHeadsign: "Capitol Hill",
+            fromTripID: nil
+        )
+        #expect(unknownOriginContext.forConnectingTrip(details.tripID) == unknownOriginContext)
+
+        let model = TripStopListModel.make(
+            convertible: TripConvertible(arrivalDeparture: inboundDeparture),
+            details: details,
+            transferContext: selfTransferContext
+        )
+
+        #expect(model.rows.allSatisfy { $0.transferContext == nil })
+        #expect(model.rows.allSatisfy { $0.transferFeasibility == nil })
+    }
 }

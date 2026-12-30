@@ -105,7 +105,8 @@ public struct WatchTripStops: Sendable {
             stopTimes: stopTimes,
             userStopID: userStopID,
             userStopSequence: userStopSequence,
-            closestStopID: closestStopID
+            closestStopID: closestStopID,
+            vehicleDistance: status?.distanceAlongTrip
         )
 
         self.stopList = stopList

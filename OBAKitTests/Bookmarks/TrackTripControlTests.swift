@@ -151,7 +151,7 @@ final class TrackTripControlTests: OBATestCase {
         #expect(throws: TrackTripControlError.noTripBookmarks) {
             try TrackTripControlResolver.toggleAction(
                 targetValue: true,
-                bookmarks: [],
+                bookmarks: [BookmarkSnapshot](),
                 regionIdentifier: regionID,
                 runningActivities: []
             )

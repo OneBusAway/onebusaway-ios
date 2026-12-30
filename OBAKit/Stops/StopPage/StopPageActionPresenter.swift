@@ -206,7 +206,11 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     private func makeTripClosures(viewModel: StopViewModel) -> TripClosures {
         TripClosures(
             showTrip: { [weak self] departure in
-                self?.showTripPage(for: departure, originTitle: viewModel.stop?.name, transferContext: viewModel.transferContext)
+                self?.showTripPage(
+                    for: departure,
+                    originTitle: viewModel.stop?.name,
+                    transferContext: viewModel.transferContext?.forConnectingTrip(departure.tripID)
+                )
             },
             showScheduleForStop: { [weak self] in
                 self?.showScheduleForStop(stopID: viewModel.stopID)
@@ -321,6 +325,10 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     /// `onShowTripInSheet`), so the page goes bare. A Stop page pushed anywhere
     /// else still pushes the bare page, with no map behind it.
     func showTripPage(for arrivalDeparture: ArrivalDeparture, originTitle: String?, transferContext: TransferContext? = nil) {
+        // Drop transfer context when opening the inbound trip itself so the rider's
+        // own bus never gets a self-transfer badge.
+        let connectingTransferContext = transferContext?.forConnectingTrip(arrivalDeparture.tripID)
+
         // A host with a sheet stack takes the trip whole: it opens the page as a
         // sheet over its own map and draws the trip on that map. Falling through
         // to the UIKit presentations below would cover the map the panel just
@@ -328,7 +336,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         // top of the Stop sheet, so its back row returns to the stop the rider
         // came from, and naming it again would be redundant.
         if let onShowTripInSheet {
-            onShowTripInSheet(arrivalDeparture, transferContext)
+            onShowTripInSheet(arrivalDeparture, connectingTransferContext)
             return
         }
 
@@ -337,7 +345,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
             application: application,
             arrivalDeparture: arrivalDeparture,
             originTitle: originTitle,
-            transferContext: transferContext
+            transferContext: connectingTransferContext
         )
         // Only a host that owns a map answers this. Where the page was pushed
         // full-screen there is nothing behind it to point anywhere.

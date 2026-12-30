@@ -176,6 +176,7 @@ public struct WatchRootView: View {
             WatchRegionPickerView()
                 .environment(host)
         }
+        .watchSensoryHaptics(trigger: host.alightingMonitor.lastHapticTrigger)
     }
 
     private func applyPendingStopRoute() {

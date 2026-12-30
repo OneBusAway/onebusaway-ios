@@ -261,10 +261,14 @@ public final class PushRegistrationManager {
                 locale: candidate.locale,
                 testDevice: candidate.testDevice,
                 description: candidate.description)
-            if let currentRegionID = currentRegionIdentifierProvider(), currentRegionID != candidate.regionID {
-                // The rider switched regions while this POST was in flight, too early for
-                // `regionWillChange(to:leaving:)` to know about it.
+            if currentRegionIdentifierProvider() != candidate.regionID {
+                // The rider switched regions (or cleared the current region) while this POST
+                // was in flight, too early for `regionWillChange(to:leaving:)` to know about it.
+                if lastRegistration?.regionID == candidate.regionID {
+                    lastRegistration = nil
+                }
                 pendingRemovals.append((token: candidate.token, service: obacoService))
+                needsAnotherPass = true
                 return
             }
             lastRegistration = candidate

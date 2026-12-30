@@ -340,6 +340,31 @@ public struct BookingDeadlineEvaluator: Sendable {
         nextServiceDate(in: .open, rule: rule, bookingRule: bookingRule, now: now)?.date
     }
 
+    /// Returns up to `limit` upcoming active service dates together with their
+    /// booking evaluations from `now` so detail sheets can preview advance windows.
+    public func upcomingServiceWindows(
+        rule: AvailabilityRule,
+        bookingRule: OnDemandBookingRule?,
+        from now: Date,
+        limit: Int = 7
+    ) -> [(date: ServiceDate, evaluation: BookingEvaluation)] {
+        guard limit > 0 else { return [] }
+        var windows: [(date: ServiceDate, evaluation: BookingEvaluation)] = []
+        walkServiceDates(rule: rule, bookingRule: bookingRule, now: now) { date, evaluation in
+            let resolvedEvaluation: BookingEvaluation
+            if evaluation.state == .open,
+               !isBookable(rule: rule, bookingRule: bookingRule, travelDate: date, evaluation: evaluation, now: now) {
+                let cutoff = bookingRule == nil ? latestPickup(rule: rule, travelDate: date) : evaluation.cutoffInstant
+                resolvedEvaluation = BookingEvaluation(state: .closedForDate, cutoffInstant: cutoff, openInstant: evaluation.openInstant)
+            } else {
+                resolvedEvaluation = evaluation
+            }
+            windows.append((date: date, evaluation: resolvedEvaluation))
+            return windows.count < limit
+        }
+        return windows
+    }
+
     /// The earliest active service day from the agency-local today, within the
     /// same bounds as `nextBookableServiceDate`, whose evaluation is `state`,
     /// together with that evaluation. Asking for `.notYetOpen` finds the first

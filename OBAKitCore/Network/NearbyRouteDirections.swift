@@ -83,7 +83,7 @@ public struct NearbyRouteDirection: Equatable, Identifiable {
 /// the grouping rules are testable without a network or a clock.
 public enum NearbyRouteDirections {
 
-    /// Groups each stop's arrivals by route and direction.
+    /// Groups each stop's boardable visits by route and direction.
     ///
     /// - Parameters:
     ///   - stops: The stops the arrivals were fetched for, in any order.
@@ -111,7 +111,7 @@ public enum NearbyRouteDirections {
 
             var departuresByKey = [RouteDirectionKey: [ArrivalDeparture]]()
             var keysAtStop = [RouteDirectionKey]()
-            for arrival in arrivals {
+            for arrival in arrivals where arrival.departureEnabled {
                 let key = RouteDirectionKey(arrival: arrival)
                 if departuresByKey[key] == nil { keysAtStop.append(key) }
                 departuresByKey[key, default: []].append(arrival)

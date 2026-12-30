@@ -17,6 +17,12 @@ import Testing
 @Suite
 struct NextDeparturesIntentTests {
 
+    @Test func `Donation initializers keep the selected bookmark parameter`() {
+        let bookmark = BookmarkEntity(id: UUID(), name: "Library")
+        #expect(NextDeparturesIntent(bookmark: bookmark).bookmark?.id == bookmark.id)
+        #expect(TrackBookmarkIntent(bookmark: bookmark).bookmark.id == bookmark.id)
+    }
+
     /// iOS 26 traps if perform returns a card without declaring OpensIntent.
     @Test func `Bookmark departures declare OpensIntent for the card`() {
         func requireCardResult<I: AppIntent>(_: I.Type) where I.PerformResult: OpensIntent & ReturnsValue<String> & ProvidesDialog {}

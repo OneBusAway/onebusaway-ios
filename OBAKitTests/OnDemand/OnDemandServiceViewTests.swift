@@ -600,6 +600,201 @@ final class OnDemandServiceViewTests: OBATestCase {
             #expect(dismissals.value == 1)
         }
     }
+
+    @Test func `Upcoming booking windows pair each rule with its own booking rule and render rows`() throws {
+        let service = try alexandria()
+        let view = makeView(service, now: now)
+        let rows = view.upcomingWindowRows
+        #expect(!rows.isEmpty)
+        #expect(rows.count <= 3)
+
+        // When time zone is unknown, windows cannot be placed on a timeline.
+        let noZoneService = try alexandriaWithUnknownTimeZone()
+        let noZoneView = makeView(noZoneService, timeZone: .some(nil), now: now)
+        #expect(noZoneView.upcomingServiceWindows(now: now).isEmpty)
+        #expect(noZoneView.upcomingWindowRows.isEmpty)
+    }
+
+    @Test func `Upcoming booking windows fail closed when any rule references a missing booking rule`() throws {
+        let data = Fixtures.loadData(file: "ondemand_service_alexandria.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try #require(json["data"] as? [String: Any])
+        var entry = try #require(body["entry"] as? [String: Any])
+        var rules = try #require(entry["rules"] as? [[String: Any]])
+        var danglingRule = try #require(rules.first)
+        danglingRule["pickupBookingRuleId"] = "missing_booking_rule"
+        rules.append(danglingRule)
+        entry["rules"] = rules
+        body["entry"] = entry
+        json["data"] = body
+
+        let service = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<OnDemandService>.self, from: JSONSerialization.data(withJSONObject: json)).entry
+        let view = makeView(service, now: now)
+        #expect(view.upcomingServiceWindows(now: now).isEmpty)
+        #expect(view.upcomingWindowRows.isEmpty)
+    }
+
+    @Test func `No-notice service after today's last pickup marks today closed in upcoming rows`() throws {
+        let data = Fixtures.loadData(file: "ondemand_service_alexandria.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try #require(json["data"] as? [String: Any])
+        var entry = try #require(body["entry"] as? [String: Any])
+        let rules = try #require(entry["rules"] as? [[String: Any]])
+        entry["rules"] = rules.map { rule in
+            var updated = rule
+            updated["pickupBookingRuleId"] = NSNull()
+            updated["dropOffBookingRuleId"] = NSNull()
+            updated["startPickupTime"] = "09:00:00"
+            updated["endPickupTime"] = "17:00:00"
+            return updated
+        }
+        body["entry"] = entry
+        json["data"] = body
+
+        let service = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<OnDemandService>.self, from: JSONSerialization.data(withJSONObject: json)).entry
+        // Tuesday 18:00 PDT (2026-03-11T01:00:00Z): after today's 17:00 last pickup.
+        let afterCutoff = instant("2026-03-11T01:00:00Z")
+        let view = makeView(service, now: afterCutoff)
+        let rows = view.upcomingWindowRows
+        #expect(rows.count >= 2)
+        #expect(rows[0].isOpen == false)
+        #expect(rows[0].statusText == Strings.onDemandWindowClosed)
+        #expect(rows[1].isOpen == true)
+        #expect(rows[1].statusText == Strings.onDemandNoNoticeRequired)
+    }
+
+    @Test func `Multi-rule service merges upcoming rows across Mon-Sat and Sunday rules on Friday evening`() throws {
+        let service = try alexandria()
+        // Friday 2026-03-13 19:00 PDT (2026-03-14T02:00:00Z): Mon-Sat rule's Friday and Saturday are closed
+        // (cutoffs Thu/Fri 17:00), while the separate Sunday-only rule's Sunday is open (cutoff Sat 17:00).
+        let fridayEvening = instant("2026-03-14T02:00:00Z")
+        let view = makeView(service, now: fridayEvening)
+
+        // Summary's booking line names Sunday Mar 15; upcomingWindowRows must include that Sunday row.
+        #expect(view.bookingLineText?.contains("Mar 15") == true)
+
+        let windows = view.upcomingServiceWindows(now: fridayEvening, limit: 4)
+        #expect(windows.map(\.date) == [
+            ServiceDate(year: 2026, month: 3, day: 13),
+            ServiceDate(year: 2026, month: 3, day: 14),
+            ServiceDate(year: 2026, month: 3, day: 15),
+            ServiceDate(year: 2026, month: 3, day: 16),
+        ])
+        #expect(windows[0].evaluation.state == .closedForDate)
+        #expect(windows[1].evaluation.state == .closedForDate)
+        #expect(windows[2].evaluation.state == .open)
+        #expect(windows[3].evaluation.state == .open)
+
+        let rows = view.upcomingWindowRows
+        #expect(rows.map(\.id) == [
+            ServiceDate(year: 2026, month: 3, day: 13),
+            ServiceDate(year: 2026, month: 3, day: 14),
+            ServiceDate(year: 2026, month: 3, day: 15),
+        ])
+        #expect(rows[0].statusText == Strings.onDemandWindowClosed)
+        #expect(rows[1].statusText == Strings.onDemandWindowClosed)
+        #expect(rows[2].isOpen == true)
+        #expect(mentionsFivePM(rows[2].statusText))
+    }
+
+    @Test func `Overlapping rules on the same service date prefer the open evaluation over closed`() throws {
+        let data = Fixtures.loadData(file: "ondemand_service_alexandria.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try #require(json["data"] as? [String: Any])
+        var entry = try #require(body["entry"] as? [String: Any])
+        var references = try #require(body["references"] as? [String: Any])
+
+        // Rule 1 uses 1-day prior notice (today is closed); Rule 2 uses real-time (type 0, today is open).
+        var bookingRules = try #require(references["bookingRules"] as? [[String: Any]])
+        var ruleTemplate = try #require(bookingRules.first)
+        ruleTemplate["id"] = "realtime_rule"
+        ruleTemplate["bookingType"] = 0
+        ruleTemplate["priorNoticeLastDay"] = NSNull()
+        ruleTemplate["priorNoticeLastTime"] = NSNull()
+        ruleTemplate["priorNoticeStartDay"] = NSNull()
+        ruleTemplate["priorNoticeStartTime"] = NSNull()
+        bookingRules.append(ruleTemplate)
+        references["bookingRules"] = bookingRules
+        body["references"] = references
+
+        var rules = try #require(entry["rules"] as? [[String: Any]])
+        var secondRule = try #require(rules.first)
+        secondRule["pickupBookingRuleId"] = "realtime_rule"
+        secondRule["dropOffBookingRuleId"] = "realtime_rule"
+        rules = [try #require(rules.first), secondRule]
+        entry["rules"] = rules
+        body["entry"] = entry
+        json["data"] = body
+
+        let service = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<OnDemandService>.self, from: JSONSerialization.data(withJSONObject: json)).entry
+        let fridayAfternoon = instant("2026-03-13T18:00:00Z")
+        let view = makeView(service, now: fridayAfternoon)
+        let windows = view.upcomingServiceWindows(now: fridayAfternoon, limit: 3)
+        #expect(windows.first?.date == ServiceDate(year: 2026, month: 3, day: 13))
+        #expect(windows.first?.evaluation.state == .open)
+    }
+
+    @Test func `Overlapping open rules on the same service date keep the earliest cutoff matching the booking line`() throws {
+        let data = Fixtures.loadData(file: "ondemand_service_alexandria.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try #require(json["data"] as? [String: Any])
+        var entry = try #require(body["entry"] as? [String: Any])
+        var references = try #require(body["references"] as? [String: Any])
+
+        // Rule 1 (later cutoff): same-day 10:00 AM cutoff (priorNoticeLastDay = 0, priorNoticeLastTime = 10:00).
+        // Rule 2 (earlier cutoff): prior-day 5:00 PM cutoff (priorNoticeLastDay = 1, priorNoticeLastTime = 17:00).
+        // Put the later-cutoff rule first so winning cannot depend on array order.
+        var bookingRules = try #require(references["bookingRules"] as? [[String: Any]])
+        var sameDayMorningRule = try #require(bookingRules.first)
+        sameDayMorningRule["id"] = "same_day_10am_rule"
+        sameDayMorningRule["bookingType"] = 2
+        sameDayMorningRule["priorNoticeLastDay"] = 0
+        sameDayMorningRule["priorNoticeLastTime"] = "10:00:00"
+        sameDayMorningRule["priorNoticeStartDay"] = 14
+        sameDayMorningRule["priorNoticeStartTime"] = "00:00:00"
+        bookingRules.append(sameDayMorningRule)
+        references["bookingRules"] = bookingRules
+        body["references"] = references
+
+        let baseRules = try #require(entry["rules"] as? [[String: Any]])
+        let priorDayFivePMRule = try #require(baseRules.first)
+        var laterRule = priorDayFivePMRule
+        laterRule["pickupBookingRuleId"] = "same_day_10am_rule"
+        laterRule["dropOffBookingRuleId"] = "same_day_10am_rule"
+        var noNoticeRule = priorDayFivePMRule
+        noNoticeRule["pickupBookingRuleId"] = NSNull()
+        noNoticeRule["dropOffBookingRuleId"] = NSNull()
+        entry["rules"] = [noNoticeRule, laterRule, priorDayFivePMRule]
+        body["entry"] = entry
+
+        var calendars = try #require(references["calendars"] as? [[String: Any]])
+        calendars = calendars.map { cal in
+            var updated = cal
+            updated["startDate"] = "2026-03-12"
+            return updated
+        }
+        references["calendars"] = calendars
+        body["references"] = references
+        json["data"] = body
+
+        let thuStartService = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<OnDemandService>.self, from: JSONSerialization.data(withJSONObject: json)).entry
+        // Wednesday 2026-03-11 11:00 PDT (18:00Z): Thu 2026-03-12 is open on all 3 rules; earliest cutoff is Wed 17:00 (5:00 PM).
+        let wednesdayLateMorning = instant("2026-03-11T18:00:00Z")
+        let view = makeView(thuStartService, now: wednesdayLateMorning)
+
+        #expect(mentionsFivePM(view.bookingLineText))
+
+        let windows = view.upcomingServiceWindows(now: wednesdayLateMorning, limit: 3)
+        let thu = ServiceDate(year: 2026, month: 3, day: 12)
+        #expect(windows.first?.date == thu)
+        #expect(windows.first?.evaluation.state == .open)
+        // Wed 2026-03-11 17:00 PDT = 2026-03-12T00:00:00Z
+        #expect(windows.first?.evaluation.cutoffInstant == instant("2026-03-12T00:00:00Z"))
+
+        let rows = view.upcomingWindowRows
+        #expect(rows.first?.id == thu)
+        #expect(mentionsFivePM(rows.first?.statusText))
+    }
 }
 
 // swiftlint:enable force_cast

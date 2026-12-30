@@ -95,6 +95,7 @@ public class AppLinksRouter: NSObject {
             let tripID = components.queryItem(named: "trip_id")?.value,
             let serviceDateStr = components.queryItem(named: "service_date")?.value,
             let serviceDateScalar = TimeInterval(serviceDateStr),
+            URLSchemeRouter.isValidServiceDateTimestamp(serviceDateScalar),
             let stopSequenceStr = components.queryItem(named: "stop_sequence")?.value,
             let stopSequence = Int(stopSequenceStr)
         else {
@@ -126,10 +127,12 @@ public class AppLinksRouter: NSObject {
     nonisolated struct StopDestination: Equatable, Sendable {
         let stopID: StopID
         let regionID: Int?
+        let bookmarkID: UUID?
 
-        nonisolated init(stopID: StopID, regionID: Int? = nil) {
+        nonisolated init(stopID: StopID, regionID: Int? = nil, bookmarkID: UUID? = nil) {
             self.stopID = stopID
             self.regionID = regionID
+            self.bookmarkID = bookmarkID
         }
     }
 

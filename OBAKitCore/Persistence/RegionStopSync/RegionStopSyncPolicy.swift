@@ -35,6 +35,19 @@ enum RegionStopSyncPolicy {
     static let reprobeInterval: TimeInterval = 7 * 86_400
 
     static func decision(for state: RegionStopSyncState?, now: Date, appVersion: String) -> Decision {
+        decision(for: state, now: now, appVersion: appVersion, constraints: .unconstrained)
+    }
+
+    static func decision(
+        for state: RegionStopSyncState?,
+        now: Date,
+        appVersion: String,
+        constraints: NetworkPathConstraints
+    ) -> Decision {
+        if !constraints.isSatisfied || constraints.isConstrained {
+            return .skip
+        }
+
         guard let state else { return .full }
         let sinceAttempt = now.timeIntervalSince(state.lastAttemptAt)
 

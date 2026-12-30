@@ -24,13 +24,21 @@ without new factories or Apple annotations.
   there so a `nonisolated init` could set them. Every caller (`CoreApplication`,
   the preview environment, the tests) is on the main actor, so both inits are
   now main-actor isolated like the rest of the class.
+- `RegionsFileStorage.fileManager` drops `nonisolated(unsafe)` and is removed
+  from `ALLOWED_ESCAPE_HATCH_FILES` in `scripts/check_module_boundaries`: default
+  instances use `FileManager.default`, while custom `FileManager` instances are
+  passed as `sending FileManager` and confined inside `Mutex<FileManager>`.
 
 ## Left alone on purpose
 
 - `Trip.route` stays a public `var`. `TripTests` assign it because `References`
   has no public memberwise factory.
-- `AnalyticsOrchestrator.userDefaults`, `Icons.iconCache`, and other
-  `NSCache` / `UserDefaults` marks wait on Apple `Sendable` annotations.
+- `AnalyticsOrchestrator.userDefaults`, `AgencyAlertsStore.userDefaults`,
+  `StopCacheDatabase.userDefaults`, `Icons.iconCache`, and other `NSCache` /
+  `UserDefaults` marks wait on Apple `Sendable` annotations (`UserDefaults` is
+  `@_nonSendable` in Foundation and caller-shared suites cannot use `sending`;
+  `AgencyAlertsStore` and `StopCacheDatabase` confine their `UserDefaults`
+  references inside `Mutex`-guarded state).
 
 ## Automated CI Enforcement
 

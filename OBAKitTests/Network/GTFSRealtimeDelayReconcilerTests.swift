@@ -714,6 +714,27 @@ final class GTFSRealtimeDelayReconcilerTests {
         #expect(result.arrivalDelay == 240)
     }
 
+    @Test(arguments: [true, false])
+    func `A late first lap cannot take the scheduled slot of the second lap`(explicitSchedule: Bool) {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let updates = [0, 600].map { offset in
+            let timetable = start.addingTimeInterval(TimeInterval(offset))
+            return GTFSRTStopTimeUpdate(
+                stopID: "A",
+                arrival: GTFSRTStopTimeEvent(
+                    delay: explicitSchedule ? nil : 600,
+                    time: timetable.addingTimeInterval(600),
+                    scheduledTime: explicitSchedule ? timetable : nil
+                )
+            )
+        }
+        let row = GTFSRTScheduleItem(tripID: "loop", stopID: "A", scheduledArrival: start.addingTimeInterval(600))
+        let result = GTFSRealtimeDelayReconciler.standard.reconcile(
+            schedule: row, with: GTFSRTTripUpdate(tripID: "loop", stopTimeUpdates: updates)
+        )
+        #expect(result.reconciledArrival == start.addingTimeInterval(1200))
+    }
+
     @Test func `Loop route disambiguates multiple visits without stopSequence using time proximity`() {
         let visit2Time = Date(timeIntervalSince1970: 1_700_007_200)
         let visit2ArrDep = makeArrivalDeparture(

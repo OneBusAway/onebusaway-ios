@@ -14,4 +14,7 @@ How `OBAKit` coordinates map-panel floating sheets, classic tabs, and stop-page 
 
 ## Observation Invariant
 
-Keep `StopPageView` as the single owner observing `StopViewModel`; child views receive plain references or scoped bindings to avoid duplicate observation invalidations.
+Keep one view observing `StopViewModel` on each stop surface; its child views receive plain values or scoped bindings to avoid duplicate observation invalidations.
+
+- Pushed page: `StopPageView` observes the model, which `StopPageViewController` owns and passes in.
+- Map-panel sheet: `StopDetailsSheetView` observes the model and holds it in `@State`.

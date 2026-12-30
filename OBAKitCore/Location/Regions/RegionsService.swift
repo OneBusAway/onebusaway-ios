@@ -25,6 +25,10 @@ public protocol RegionsServiceDelegate {
     /// the `currentRegion` setter never fires.
     @objc optional func regionsService(_ service: RegionsService, updatedCustomRegions regions: [Region])
 
+    /// A requested custom-region deletion succeeded. The identifier remains
+    /// available even when loading the remaining custom regions fails.
+    @objc optional func regionsService(_ service: RegionsService, deletedCustomRegionIdentifier identifier: RegionIdentifier)
+
     /// This delegate method is called when the region list update is cancelled before retrieving data.
     ///
     /// The update will be cancelled when the regions list has been updated within the past day, and an update is not forced.
@@ -425,6 +429,9 @@ public class RegionsService: NSObject, LocationServiceDelegate {
         try fileStorage.deleteCustomRegion(identifier: identifier)
         customRegionsCache.withLock { $0 = nil }
         notifyDelegatesCustomRegionsUpdated()
+        for delegate in delegates.allObjects {
+            delegate.regionsService?(self, deletedCustomRegionIdentifier: identifier)
+        }
     }
 
     public var customRegions: [Region] {

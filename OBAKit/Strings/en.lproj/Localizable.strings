@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "Open";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "All";
+"agency_alerts_controller.timing.current" = "Current";
+"agency_alerts_controller.timing.upcoming" = "Upcoming";
+"agency_alerts_controller.timing.empty_current" = "No current alerts";
+"agency_alerts_controller.timing.empty_upcoming" = "No upcoming alerts";
+"agency_alerts_controller.timing.label" = "Alert Timing";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alerts";
 
@@ -877,6 +885,9 @@
 /* Error shown on the Nearby Stops screen when no API service is configured (e.g. no region selected). */
 "nearby_stops_controller.no_api_service_error" = "No transit data service is available. Please choose a region in Settings.";
 
+/* Offline label for Nearby Stops loaded from the device cache */
+"nearby_stops_controller.showing_saved_stops" = "Showing saved stops";
+
 /* The title of the Nearby Stops controller. */
 "nearby_stops_controller.title" = "Nearby Stops";
 
@@ -1246,6 +1257,9 @@
 /* Default direction label when no headsign is available */
 "schedule_view.direction_number_fmt" = "Direction %d";
 
+/* Notice above a timetable when the server reports its static transit feed has expired */
+"schedule.expired_data" = "This region’s schedule data has expired.";
+
 /* Error message shown when the schedule-for-route API endpoint is not available on the server. */
 "schedule_view.feature_not_supported" = "The timetable feature is not available for this region. The transit agency's server does not support this feature.";
 
@@ -1257,6 +1271,9 @@
 
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "No stops found for this direction";
+
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "No trips scheduled for this direction";
 
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "To: %@";
@@ -1843,6 +1860,9 @@
 /* Accessibility label for schedule type picker */
 "stop_schedule_view.accessibility.choose_schedule_type" = "Choose between stop schedule and full route schedule";
 
+/* Formatted arrival time shown in the stop schedule for arrival-only trips where boarding is not available. %@ is the formatted time, e.g. 'Arrives 8:15 AM'. */
+"stop_schedule_view.arrives_at_fmt" = "Arrives %@";
+
 /* Label for date picker in schedule view */
 "stop_schedule_view.date" = "Date";
 
@@ -1857,6 +1877,9 @@
 
 /* Label for route picker in schedule view */
 "stop_schedule_view.route" = "Route";
+
+/* Notice when a stop timetable is read from the device because the server could not be reached */
+"stop_schedule_view.saved_timetable" = "Showing saved timetable";
 
 /* Title for the stop schedule toggle */
 "stop_schedule_view.stop_schedule" = "Stop Schedule";
@@ -2286,6 +2309,9 @@
 /* Status of a service with no upcoming service day */
 "on_demand.status.closed" = "Closed";
 
+/* Status of an upcoming service day whose advance booking deadline has passed */
+"on_demand.window_closed" = "Booking closed";
+
 /* Tag for a service booked the same day */
 "on_demand.tag.same_day" = "Same-day booking";
 
@@ -2651,6 +2677,9 @@
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "Fahrenheit (°F)";
 
+"settings_controller.backup_section.export" = "Export Backup Archive";
+"settings_controller.backup_section.import" = "Import Backup Archive";
+"settings_controller.backup_section.import_success" = "Backup restored.";
 "trip.transfer.comfortable_fmt" = "%d min transfer";
 "trip.transfer.tight_fmt" = "%d min tight transfer";
 "trip.transfer.missed" = "Missed connection";

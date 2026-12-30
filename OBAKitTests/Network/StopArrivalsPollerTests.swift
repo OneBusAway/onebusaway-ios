@@ -584,4 +584,76 @@ final class StopArrivalsPollerTests: OBATestCase {
         #expect((try? refreshed.get()) != nil)
         #expect(gate.requests == 3)
     }
+
+    @Test func `Cancelling the poller cancels an in-flight background timetable download`() async throws {
+        let store = makeSavedArrivalsStore()
+        let dataLoader = MockDataLoader(testName: name)
+        let arrivalsGate = Gate()
+        mockArrivals(dataLoader, gate: arrivalsGate)
+
+        let scheduleStarted = Gate()
+        let scheduleCancelled = Gate()
+        let scheduleLoader = ScheduleHangDataLoader(
+            fallback: dataLoader,
+            onScheduleStart: { scheduleStarted.record() },
+            onScheduleCancel: { scheduleCancelled.record() }
+        )
+
+        let service = RESTAPIService.standalone(
+            region: Fixtures.pugetSoundRegion,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            uuid: "poller-cancel-test",
+            dataLoader: scheduleLoader
+        )
+        let clock = TestClock()
+        let poller = StopArrivalsPoller(savedArrivals: store)
+
+        let consumer = Task {
+            for await _ in poller.arrivals(for: stopID, every: .seconds(30), using: service, clock: clock) {
+                // First emission delivers live arrivals while schedule download continues in background.
+            }
+        }
+
+        await arrivalsGate.waitForRequests(count: 1)
+        await scheduleStarted.waitForRequests(count: 1)
+        await clock.waitForSleepers(count: 1)
+
+        consumer.cancel()
+        _ = await consumer.value
+
+        await scheduleCancelled.waitForRequests(count: 1)
+        #expect(scheduleCancelled.requests == 1)
+    }
+}
+
+private nonisolated final class ScheduleHangDataLoader: NSObject, URLDataLoader, Sendable {
+    private let fallback: MockDataLoader
+    private let onScheduleStart: @Sendable () -> Void
+    private let onScheduleCancel: @Sendable () -> Void
+
+    init(
+        fallback: MockDataLoader,
+        onScheduleStart: @escaping @Sendable () -> Void,
+        onScheduleCancel: @escaping @Sendable () -> Void
+    ) {
+        self.fallback = fallback
+        self.onScheduleStart = onScheduleStart
+        self.onScheduleCancel = onScheduleCancel
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        if request.url?.path.contains("/api/where/schedule-for-stop") == true {
+            onScheduleStart()
+            let (stream, continuation) = AsyncStream<Void>.makeStream()
+            return try await withTaskCancellationHandler {
+                for await _ in stream {}
+                throw URLError(.cancelled)
+            } onCancel: {
+                continuation.finish()
+                onScheduleCancel()
+            }
+        }
+        return try await fallback.data(for: request)
+    }
 }
