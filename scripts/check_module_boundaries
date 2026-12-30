@@ -75,7 +75,6 @@ ALLOWED_ESCAPE_HATCH_FILES: Set[str] = {
     "OBAKitCore/DataMigration/MigrationBookmark.swift",
     "OBAKitCore/DataMigration/MigrationDataExtractor.swift",
     "OBAKitCore/DataMigration/MigrationRecentStop.swift",
-    "OBAKitCore/Location/Regions/RegionsFileStorage.swift",
     "OBAKitCore/Models/AgencyAlertsStore.swift",
     "OBAKitCore/Models/REST/AgencyAlert.swift",
     "OBAKitCore/Models/REST/AgencyWithCoverage.swift",
