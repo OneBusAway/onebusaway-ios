@@ -24,7 +24,7 @@ class ModelHelpers: NSObject {
         }
     }
 
-    /// Converts a date expressed in milliseonds since the 1970 epoch date to a `Date` object. Returns `nil` if `milliseconds == 0`.
+    /// Converts a date expressed in milliseconds since the 1970 epoch date to a `Date` object. Returns `nil` if `milliseconds == 0`.
     /// - Parameter milliseconds: The time interval in milliseconds
     /// - Returns: A `Date` object.
     public static func epochMillisecondsToDate(_ milliseconds: Double) -> Date? {

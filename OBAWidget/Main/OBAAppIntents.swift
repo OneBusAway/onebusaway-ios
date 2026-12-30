@@ -78,7 +78,7 @@ struct WidgetBookmarkGroupEntityQuery: EntityQuery {
         WidgetBookmarkGroupEntity(.allBookmarks)
     }
 
-    private func storedGroups() -> [BookmarkGroup] {
+    private func storedGroups() -> [BookmarkGroupSnapshot] {
         BookmarkControlStore.storedState().groups
     }
 }

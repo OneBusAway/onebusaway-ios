@@ -35,6 +35,9 @@ class BaseAppDelegate: UIResponder, UIApplicationDelegate, ApplicationDelegate {
     /// Tracks whether the app stack has been launched by a scene delegate.
     var hasFinishedLaunching = false
 
+    /// Subscribes to Apple MetricKit payloads and persists privacy-redacted summaries locally.
+    let metricKitSubscriber: MetricKitSubscriber
+
     /// Sizes the shared URL cache and returns the app group's defaults. A
     /// subclass calls this once, before `init`, so it can build what needs the
     /// defaults, such as its analytics, first.
@@ -63,13 +66,19 @@ class BaseAppDelegate: UIResponder, UIApplicationDelegate, ApplicationDelegate {
     /// - Parameter analytics: The app's analytics, or nil for an app without any.
     /// - Parameter configure: Adds the app's own services to the config before
     ///   the `Application` is built from it.
-    init(userDefaults: UserDefaults, analytics: Analytics?, configure: (AppConfig) -> Void = { _ in }) {
+    init(
+        userDefaults: UserDefaults,
+        analytics: Analytics?,
+        metricKitSubscriber: MetricKitSubscriber = MetricKitSubscriber(),
+        configure: (AppConfig) -> Void = { _ in }
+    ) {
         let appConfig = AppConfig(appBundle: .main, userDefaults: userDefaults, analytics: analytics)
         appConfig.appShortcutsProvider = OBAAppShortcuts.self
         appConfig.speedSync = .appDefault
         configure(appConfig)
 
         app = Application(config: appConfig)
+        self.metricKitSubscriber = metricKitSubscriber
 
         super.init()
 
@@ -81,8 +90,13 @@ class BaseAppDelegate: UIResponder, UIApplicationDelegate, ApplicationDelegate {
         // SceneDelegate, which forwards these launch options to the app stack.
         self.launchOptions = launchOptions ?? [:]
         app.registerBackgroundTasks()
+        metricKitSubscriber.start()
 
         return true
+    }
+
+    func applicationWillTerminate(_ application: UIApplication) {
+        metricKitSubscriber.stop()
     }
 
     // MARK: - ApplicationDelegate

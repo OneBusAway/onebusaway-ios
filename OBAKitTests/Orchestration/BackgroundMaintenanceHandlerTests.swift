@@ -122,6 +122,69 @@ private struct MaintenanceInMemoryRegionsStorage: RegionsFileStorageProtocol {
     func deleteCustomRegion(identifier: RegionIdentifier) throws {}
 }
 
+private nonisolated final class PrefetchRecordingDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
+    private let responseData: Data
+    private let shouldGateFirstRequest: Bool
+    private let gateStarted = AsyncStream<Void>.makeStream()
+    private let lock = NSLock()
+    private var requests: [URLRequest] = []
+    private var firstContinuation: CheckedContinuation<(Data, URLResponse), Error>?
+
+    init(responseData: Data, gateFirstRequest: Bool = false) {
+        self.responseData = responseData
+        self.shouldGateFirstRequest = gateFirstRequest
+    }
+
+    var recordedRequests: [URLRequest] {
+        lock.withLock { requests }
+    }
+
+    func waitForFirstRequest() async {
+        var iterator = gateStarted.stream.makeAsyncIterator()
+        await iterator.next()
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let isFirst = lock.withLock { () -> Bool in
+            requests.append(request)
+            return requests.count == 1
+        }
+
+        if shouldGateFirstRequest, isFirst {
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    let alreadyCancelled = lock.withLock { () -> Bool in
+                        if Task.isCancelled {
+                            return true
+                        }
+                        firstContinuation = continuation
+                        return false
+                    }
+                    gateStarted.continuation.yield()
+                    if alreadyCancelled {
+                        continuation.resume(throwing: CancellationError())
+                    }
+                }
+            } onCancel: {
+                let continuation = lock.withLock { () -> CheckedContinuation<(Data, URLResponse), Error>? in
+                    defer { firstContinuation = nil }
+                    return firstContinuation
+                }
+                continuation?.resume(throwing: CancellationError())
+            }
+        }
+
+        try Task.checkCancellation()
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: 200,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        return (responseData, response)
+    }
+}
+
 // MARK: - Tests
 
 @Suite("Background Maintenance Handler Tests")
@@ -522,5 +585,317 @@ struct BackgroundMaintenanceHandlerTests {
         )
 
         #expect(!didRunVacuum)
+    }
+
+    // MARK: - Background Arrival Prefetching
+
+    private func makeArrivalsTempDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MaintenanceArrivals-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func makePrefetchAPIService(dataLoader: any URLDataLoader) -> RESTAPIService {
+        RESTAPIService.standalone(
+            region: Fixtures.pugetSoundRegion,
+            apiKey: "TEST",
+            appVersion: "26.5.0",
+            uuid: "12345",
+            dataLoader: dataLoader,
+            retryPolicy: .disabled
+        )
+    }
+
+    @Test func `Maintenance prefetches arrivals with allowsConstrainedNetworkAccess disabled and records fresh timestamps`() async throws {
+        let arrivalsDir = try makeArrivalsTempDirectory()
+        defer { try? FileManager.default.removeItem(at: arrivalsDir) }
+        let savedArrivals = SavedArrivalsStore(directory: arrivalsDir)
+
+        let database = try StopCacheDatabase(inMemory: true)
+        let repository = StopCacheRepository(database: database)
+        let payload = Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json")
+        let dataLoader = PrefetchRecordingDataLoader(responseData: payload)
+        let apiService = makePrefetchAPIService(dataLoader: dataLoader)
+        let fixedNow = Date(timeIntervalSince1970: 2_100_000_000)
+        let policy = NetworkPathPolicy(initialConstraints: .unconstrained)
+        let results = Mutex<[BackgroundMaintenanceHandler.Result]>([])
+
+        let handler = BackgroundMaintenanceHandler(
+            taskIdentifier: Self.maintenanceID,
+            repository: repository,
+            now: { fixedNow },
+            networkPathPolicy: policy,
+            powerStateProvider: { false },
+            targetProvider: {
+                BackgroundMaintenanceHandler.MaintenanceTarget(
+                    activeRegionID: 1,
+                    knownRegionIDs: [1],
+                    arrivalsPrefetch: BackgroundMaintenanceHandler.ArrivalsPrefetchTarget(
+                        regionID: 1,
+                        stopIDs: ["1_10914", "1_75414"],
+                        apiService: apiService,
+                        savedArrivals: savedArrivals
+                    )
+                )
+            },
+            onMaintenanceCompleted: { result in
+                results.withLock { $0.append(result) }
+            }
+        )
+
+        let bgTask = MaintenanceMockTask(identifier: Self.maintenanceID)
+        handler.handle(bgTask)
+        await handler.activeTask?.value
+
+        #expect(bgTask.completions == [true])
+        #expect(results.withLock { $0 } == [BackgroundMaintenanceHandler.Result(didRunVacuum: false, cancelled: false, prefetchedStopCount: 2)])
+
+        let requests = dataLoader.recordedRequests
+        #expect(requests.count == 2)
+        #expect(requests.allSatisfy { !$0.allowsConstrainedNetworkAccess })
+
+        for stopID in ["1_10914", "1_75414"] {
+            let fresh = try #require(savedArrivals.load(
+                kind: .arrivals,
+                stopID: stopID,
+                regionID: 1,
+                maxAge: 60,
+                now: fixedNow.addingTimeInterval(30)
+            ))
+            #expect(fresh.savedAt == fixedNow)
+            #expect(fresh.body == payload)
+
+            let expired = savedArrivals.load(
+                kind: .arrivals,
+                stopID: stopID,
+                regionID: 1,
+                maxAge: 60,
+                now: fixedNow.addingTimeInterval(61)
+            )
+            #expect(expired == nil)
+        }
+    }
+
+    @Test func `Low Power Mode opts out of background arrival prefetch while completing maintenance`() async throws {
+        let arrivalsDir = try makeArrivalsTempDirectory()
+        defer { try? FileManager.default.removeItem(at: arrivalsDir) }
+        let savedArrivals = SavedArrivalsStore(directory: arrivalsDir)
+
+        let database = try StopCacheDatabase(inMemory: true)
+        let repository = StopCacheRepository(database: database)
+        let dataLoader = PrefetchRecordingDataLoader(responseData: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json"))
+        let apiService = makePrefetchAPIService(dataLoader: dataLoader)
+        let policy = NetworkPathPolicy(initialConstraints: .unconstrained)
+        let results = Mutex<[BackgroundMaintenanceHandler.Result]>([])
+
+        let handler = BackgroundMaintenanceHandler(
+            taskIdentifier: Self.maintenanceID,
+            repository: repository,
+            networkPathPolicy: policy,
+            powerStateProvider: { true },
+            targetProvider: {
+                BackgroundMaintenanceHandler.MaintenanceTarget(
+                    activeRegionID: 1,
+                    knownRegionIDs: [1],
+                    arrivalsPrefetch: BackgroundMaintenanceHandler.ArrivalsPrefetchTarget(
+                        regionID: 1,
+                        stopIDs: ["1_10914"],
+                        apiService: apiService,
+                        savedArrivals: savedArrivals
+                    )
+                )
+            },
+            onMaintenanceCompleted: { result in
+                results.withLock { $0.append(result) }
+            }
+        )
+
+        let bgTask = MaintenanceMockTask(identifier: Self.maintenanceID)
+        handler.handle(bgTask)
+        await handler.activeTask?.value
+
+        #expect(bgTask.completions == [true])
+        #expect(results.withLock { $0 } == [BackgroundMaintenanceHandler.Result(didRunVacuum: false, cancelled: false, prefetchedStopCount: 0)])
+        #expect(dataLoader.recordedRequests.isEmpty)
+        #expect(savedArrivals.load(kind: .arrivals, stopID: "1_10914", regionID: 1) == nil)
+    }
+
+    @Test func `Constrained network policy opts out of background arrival prefetch`() async throws {
+        let arrivalsDir = try makeArrivalsTempDirectory()
+        defer { try? FileManager.default.removeItem(at: arrivalsDir) }
+        let savedArrivals = SavedArrivalsStore(directory: arrivalsDir)
+
+        let database = try StopCacheDatabase(inMemory: true)
+        let repository = StopCacheRepository(database: database)
+        let dataLoader = PrefetchRecordingDataLoader(responseData: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json"))
+        let apiService = makePrefetchAPIService(dataLoader: dataLoader)
+        let constrainedPolicy = NetworkPathPolicy(
+            initialConstraints: NetworkPathConstraints(isSatisfied: true, isConstrained: true, isExpensive: true)
+        )
+        let results = Mutex<[BackgroundMaintenanceHandler.Result]>([])
+
+        let handler = BackgroundMaintenanceHandler(
+            taskIdentifier: Self.maintenanceID,
+            repository: repository,
+            networkPathPolicy: constrainedPolicy,
+            powerStateProvider: { false },
+            targetProvider: {
+                BackgroundMaintenanceHandler.MaintenanceTarget(
+                    activeRegionID: 1,
+                    knownRegionIDs: [1],
+                    arrivalsPrefetch: BackgroundMaintenanceHandler.ArrivalsPrefetchTarget(
+                        regionID: 1,
+                        stopIDs: ["1_10914"],
+                        apiService: apiService,
+                        savedArrivals: savedArrivals
+                    )
+                )
+            },
+            onMaintenanceCompleted: { result in
+                results.withLock { $0.append(result) }
+            }
+        )
+
+        let bgTask = MaintenanceMockTask(identifier: Self.maintenanceID)
+        handler.handle(bgTask)
+        await handler.activeTask?.value
+
+        #expect(bgTask.completions == [true])
+        #expect(results.withLock { $0 } == [BackgroundMaintenanceHandler.Result(didRunVacuum: false, cancelled: false, prefetchedStopCount: 0)])
+        #expect(dataLoader.recordedRequests.isEmpty)
+        #expect(savedArrivals.load(kind: .arrivals, stopID: "1_10914", regionID: 1) == nil)
+    }
+
+    @Test func `Early BGTask expiration cancels in-flight arrival prefetch without saving partial response`() async throws {
+        let suiteName = "org.onebusaway.tests.maintenance.prefetch-cancel.\(UUID().uuidString)"
+        let userDefaults = UserDefaults(suiteName: suiteName)!
+        defer { userDefaults.removePersistentDomain(forName: suiteName) }
+
+        let arrivalsDir = try makeArrivalsTempDirectory()
+        defer { try? FileManager.default.removeItem(at: arrivalsDir) }
+        let savedArrivals = SavedArrivalsStore(directory: arrivalsDir)
+
+        let database = try StopCacheDatabase(inMemory: true, userDefaults: userDefaults)
+        let repository = StopCacheRepository(database: database)
+        let dataLoader = PrefetchRecordingDataLoader(
+            responseData: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json"),
+            gateFirstRequest: true
+        )
+        let apiService = makePrefetchAPIService(dataLoader: dataLoader)
+        let results = Mutex<[BackgroundMaintenanceHandler.Result]>([])
+
+        let handler = BackgroundMaintenanceHandler(
+            taskIdentifier: Self.maintenanceID,
+            repository: repository,
+            userDefaults: userDefaults,
+            networkPathPolicy: NetworkPathPolicy(initialConstraints: .unconstrained),
+            powerStateProvider: { false },
+            targetProvider: {
+                BackgroundMaintenanceHandler.MaintenanceTarget(
+                    activeRegionID: 1,
+                    knownRegionIDs: [1],
+                    arrivalsPrefetch: BackgroundMaintenanceHandler.ArrivalsPrefetchTarget(
+                        regionID: 1,
+                        stopIDs: ["1_10914", "1_75414"],
+                        apiService: apiService,
+                        savedArrivals: savedArrivals
+                    )
+                )
+            },
+            onMaintenanceCompleted: { result in
+                results.withLock { $0.append(result) }
+            }
+        )
+
+        let bgTask = MaintenanceMockTask(identifier: Self.maintenanceID)
+        handler.handle(bgTask)
+
+        await dataLoader.waitForFirstRequest()
+        bgTask.simulateExpiration()
+        await handler.activeTask?.value
+
+        #expect(bgTask.completions == [false])
+        #expect(results.withLock { $0 } == [BackgroundMaintenanceHandler.Result(didRunVacuum: false, cancelled: true, prefetchedStopCount: 0)])
+        #expect(dataLoader.recordedRequests.count == 1)
+        #expect(savedArrivals.load(kind: .arrivals, stopID: "1_10914", regionID: 1) == nil)
+        #expect(savedArrivals.load(kind: .arrivals, stopID: "1_75414", regionID: 1) == nil)
+        #expect(StopCacheMaintenancePolicy.lastRunDate(in: userDefaults) == nil)
+    }
+
+    @Test @MainActor func `CoreApplication wires top 5 favorite and recent stops into BackgroundMaintenanceHandler`() async throws {
+        let suiteName = "org.onebusaway.tests.maintenance.app-prefetch.\(UUID().uuidString)"
+        let userDefaults = UserDefaults(suiteName: suiteName)!
+        defer { userDefaults.removePersistentDomain(forName: suiteName) }
+
+        let arrivalsDir = try makeArrivalsTempDirectory()
+        defer { try? FileManager.default.removeItem(at: arrivalsDir) }
+        let savedArrivals = SavedArrivalsStore(directory: arrivalsDir)
+
+        let database = try StopCacheDatabase(inMemory: true, userDefaults: userDefaults)
+        let dataLoader = PrefetchRecordingDataLoader(
+            responseData: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json")
+        )
+        let policy = NetworkPathPolicy(initialConstraints: .unconstrained)
+
+        let config = CoreAppConfig(
+            regionsBaseURL: nil,
+            apiKey: "TEST",
+            appVersion: "26.5.0",
+            userDefaults: userDefaults,
+            queue: OperationQueue(),
+            locationService: LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock()),
+            bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"),
+            regionsAPIPath: nil,
+            dataLoader: dataLoader,
+            stopCacheDatabase: database,
+            savedArrivals: savedArrivals,
+            regionsFileStorage: MaintenanceInMemoryRegionsStorage(),
+            networkPathPolicy: policy
+        )
+        let app = CoreApplication(config: config)
+        app.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        let region = try #require(app.currentRegion)
+        let regionID = region.regionIdentifier
+
+        let favUnpinned = Bookmark(name: "Fav Unpinned", regionIdentifier: regionID, stop: makeStop("1_fav_1", regionID: regionID))
+        favUnpinned.isFavorite = true
+        let favPinned = Bookmark(name: "Fav Pinned", regionIdentifier: regionID, stop: makeStop("1_fav_pinned", regionID: regionID))
+        favPinned.isFavorite = true
+        favPinned.isPinned = true
+        let nonFav = Bookmark(name: "Not Fav", regionIdentifier: regionID, stop: makeStop("1_non_fav", regionID: regionID))
+        let otherRegionFav = Bookmark(name: "Other Region", regionIdentifier: regionID + 1, stop: makeStop("2_other", regionID: regionID + 1))
+        otherRegionFav.isFavorite = true
+
+        app.userDataStore.add(favUnpinned, to: nil)
+        app.userDataStore.add(favPinned, to: nil)
+        app.userDataStore.add(nonFav, to: nil)
+        app.userDataStore.add(otherRegionFav, to: nil)
+
+        // Add recents (oldest first so newest stays at index 0), including a duplicate of `1_fav_1`.
+        app.userDataStore.addRecentStop(makeStop("1_recent_4", regionID: regionID), region: region)
+        app.userDataStore.addRecentStop(makeStop("1_recent_3", regionID: regionID), region: region)
+        app.userDataStore.addRecentStop(makeStop("1_recent_2", regionID: regionID), region: region)
+        app.userDataStore.addRecentStop(makeStop("1_fav_1", regionID: regionID), region: region)
+        app.userDataStore.addRecentStop(makeStop("1_recent_1", regionID: regionID), region: region)
+
+        let selectedStopIDs = app.backgroundArrivalPrefetchStopIDs(limit: BackgroundMaintenanceHandler.defaultMaxPrefetchStops)
+        #expect(selectedStopIDs == ["1_fav_pinned", "1_fav_1", "1_recent_1", "1_recent_2", "1_recent_3"])
+
+        let handler = try #require(app.makeBackgroundMaintenanceHandler(bundle: .main))
+        let bgTask = MaintenanceMockTask(identifier: handler.taskIdentifier)
+        handler.handle(bgTask)
+        await handler.activeTask?.value
+
+        #expect(bgTask.completions == [true])
+        let arrivalRequests = dataLoader.recordedRequests.filter {
+            $0.url?.path.contains("arrivals-and-departures-for-stop") == true
+        }
+        #expect(arrivalRequests.count == 5)
+        #expect(arrivalRequests.allSatisfy { !$0.allowsConstrainedNetworkAccess })
+        for stopID in selectedStopIDs {
+            #expect(savedArrivals.load(kind: .arrivals, stopID: stopID, regionID: regionID) != nil)
+        }
+        #expect(savedArrivals.load(kind: .arrivals, stopID: "1_recent_4", regionID: regionID) == nil)
     }
 }

@@ -27,7 +27,7 @@ public final class StopCacheRepository: Sendable {
     /// Returns the set of distinct region IDs currently present in the cache.
     /// Includes regions left with only route rows: without `cachedRoute` /
     /// `cachedRouteSync` in the union, such a region would never be cleaned up.
-    func cachedRegionIDs() -> Set<Int> {
+    public func cachedRegionIDs() -> Set<Int> {
         do {
             return try database.dbQueue.read { db in
                 let sql = """

@@ -13,7 +13,7 @@ import Testing
 @testable import OBAKitCore
 
 /// Pins the translation-selection semantics of `AgencyAlert`:
-/// exact language match → English → first entry in feed order.
+/// preferred language → English → untagged translation → first entry in feed order.
 ///
 /// The fallback tiers matter because GTFS-RT feeds routinely carry only a
 /// subset of languages, and the final tier must be deterministic — it used to
@@ -94,6 +94,18 @@ final class AgencyAlertTranslationTests: OBATestCase {
         ])
 
         #expect(alert.title(preferredLanguages: ["es"]) == "Titre français")
+    }
+
+    @Test func `An untagged alert supplies the fallback across localized fields`() throws {
+        let alert = try makeAlert(
+            headerTranslations: [translation("fr", "Détour"), translation("", "Detour")],
+            bodyTranslations: [translation("fr", "Information"), translation("", "Board at the next stop")],
+            urlTranslations: [translation("fr", "https://example.com/fr"), translation("", "https://example.com/default")]
+        )
+        #expect(alert.title(preferredLanguages: ["de-DE"]) == "Detour")
+        #expect(alert.body(preferredLanguages: ["de-DE"]) == "Board at the next stop")
+        #expect(alert.url(preferredLanguages: ["de-DE"]) == URL(string: "https://example.com/default"))
+        #expect(alert.title(preferredLanguages: ["fr-CA"]) == "Détour")
     }
 
     @Test func `Duplicate language entries first wins`() throws {
@@ -209,5 +221,50 @@ final class AgencyAlertTranslationTests: OBATestCase {
         ])
 
         #expect(alert.title(preferredLanguages: ["ja", "ko"]) == "Deutscher Titel")
+    }
+
+    @Test func `Blank preferred translation falls back to later non-blank preference or default`() throws {
+        let alert = try makeAlert(
+            headerTranslations: [
+                translation("fr", "   \n "),
+                translation("en", "Service detour")
+            ],
+            bodyTranslations: [
+                translation("fr", ""),
+                translation("en", "Use 3rd Ave stop")
+            ],
+            urlTranslations: [
+                translation("fr", " "),
+                translation("en", "https://example.com/en")
+            ]
+        )
+
+        #expect(alert.title(preferredLanguages: ["fr", "en"]) == "Service detour")
+        #expect(alert.body(preferredLanguages: ["fr", "en"]) == "Use 3rd Ave stop")
+        #expect(alert.url(preferredLanguages: ["fr", "en"])?.absoluteString == "https://example.com/en")
+    }
+
+    @Test func `Duplicate language tags skip leading empty entry for later non-empty text`() throws {
+        let alert = try makeAlert(headerTranslations: [
+            translation("fr", ""),
+            translation("fr", "   "),
+            translation("fr", "Détour en français")
+        ])
+
+        #expect(alert.title(preferredLanguages: ["fr", "en"]) == "Détour en français")
+    }
+
+    @Test func `Empty untagged and all-blank translations behave cleanly`() throws {
+        let untaggedAlert = try makeAlert(headerTranslations: [
+            translation("", "  "),
+            translation("", "System notice")
+        ])
+        #expect(untaggedAlert.title(preferredLanguages: ["fr"]) == "System notice")
+
+        let allBlankAlert = try makeAlert(headerTranslations: [
+            translation("fr", ""),
+            translation("en", " \t ")
+        ])
+        #expect(allBlankAlert.title(preferredLanguages: ["fr", "en"]) == nil)
     }
 }

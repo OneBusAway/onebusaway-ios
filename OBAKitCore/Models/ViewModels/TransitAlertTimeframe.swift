@@ -57,8 +57,9 @@ public struct TransitAlertTimeframe {
     /// last one ended. Empty when the alert gives no time at all.
     public func lines(for periods: [TransitAlertActivePeriod], now: Date) -> [String] {
         // A period open at both ends says nothing a rider can use.
+        var seen: Set<TransitAlertActivePeriod> = []
         let bounded = periods
-            .filter { $0.start != nil || $0.end != nil }
+            .filter { ($0.start != nil || $0.end != nil) && seen.insert($0).inserted }
             .sorted { ($0.start ?? .distantPast, $0.end ?? .distantFuture) < ($1.start ?? .distantPast, $1.end ?? .distantFuture) }
         guard !bounded.isEmpty else { return [] }
 

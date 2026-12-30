@@ -82,17 +82,17 @@ struct OBAWidgetEntryView: View {
     }
 
     // MARK: Helper functions
-    private func loadArrivalDeparture(with bookmark: Bookmark) -> [ArrivalDeparture]? {
+    private func loadArrivalDeparture(with bookmark: BookmarkSnapshot) -> [ArrivalDeparture]? {
         entry.departures[bookmark.id]
     }
 
     /// Offline only, `nil` while live: the saved timetable's departures after
     /// this entry's date, strictly, as `WidgetTimelinePlanner` keeps live ones.
-    private func loadScheduledDepartures(with bookmark: Bookmark) -> [ScheduledDeparture]? {
+    private func loadScheduledDepartures(with bookmark: BookmarkSnapshot) -> [ScheduledDeparture]? {
         entry.scheduledDepartures[bookmark.id]?.filter { $0.date > entry.date }
     }
 
-    private func constructDeepLink(for bookmark: Bookmark) -> URL {
+    private func constructDeepLink(for bookmark: BookmarkSnapshot) -> URL {
         let router = URLSchemeRouter(scheme: Bundle.main.extensionURLScheme!)
         return router.encodeViewBookmark(bookmark)
     }

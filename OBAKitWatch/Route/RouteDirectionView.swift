@@ -81,12 +81,13 @@ struct RouteDirectionView: View {
     }
 
     private func list(at now: Date) -> some View {
-        List {
+        let upcoming = model.stopsWithUpcomingDepartures(at: now)
+        return List {
             Section {
                 header
             }
 
-            if let nearest = model.stops.first {
+            if let nearest = upcoming.first {
                 Section {
                     ForEach(model.departureRows(at: now)) { row in
                         NavigationLink(value: row.departure) {
@@ -106,10 +107,10 @@ struct RouteDirectionView: View {
                 }
             }
 
-            alsoNearby(at: now)
+            alsoNearby(upcoming.dropFirst(), at: now)
 
             Section {
-                NavigationLink(value: (model.stops.first ?? model.direction.nearestStop).stop) {
+                NavigationLink(value: (upcoming.first ?? model.direction.nearestStop).stop) {
                     Text(OBALoc("route.all_arrivals", value: "All arrivals at this stop", comment: "Opens every route's departures at the nearest stop"))
                         .font(.footnote)
                 }
@@ -125,8 +126,7 @@ struct RouteDirectionView: View {
     }
 
     @ViewBuilder
-    private func alsoNearby(at now: Date) -> some View {
-        let others = model.stops.dropFirst()
+    private func alsoNearby(_ others: ArraySlice<RouteDirectionStop>, at now: Date) -> some View {
         if !others.isEmpty {
             Section {
                 ForEach(others) { other in
