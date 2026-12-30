@@ -26,5 +26,53 @@
 			<string>%d تنبيه خدمة</string>
 		</dict>
 	</dict>
+	<key>trip.run_approaching_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>zero</key>
+			<string>%d موقف قبل موقفك</string>
+			<key>one</key>
+			<string>موقف واحد قبل موقفك</string>
+			<key>two</key>
+			<string>موقفان قبل موقفك</string>
+			<key>few</key>
+			<string>%d مواقف قبل موقفك</string>
+			<key>many</key>
+			<string>%d موقفًا قبل موقفك</string>
+			<key>other</key>
+			<string>%d موقف قبل موقفك</string>
+		</dict>
+	</dict>
+	<key>trip.run_passed_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>zero</key>
+			<string>%d موقف تم تجاوزه</string>
+			<key>one</key>
+			<string>موقف واحد تم تجاوزه</string>
+			<key>two</key>
+			<string>موقفان تم تجاوزهما</string>
+			<key>few</key>
+			<string>%d مواقف تم تجاوزها</string>
+			<key>many</key>
+			<string>%d موقفًا تم تجاوزه</string>
+			<key>other</key>
+			<string>%d موقف تم تجاوزه</string>
+		</dict>
+	</dict>
 </dict>
 </plist>
