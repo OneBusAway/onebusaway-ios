@@ -379,12 +379,16 @@ final class NearbyStopsViewModelTests: OBATestCase {
     // MARK: - Classic screen
 
     /// Rows per section of the `List` that `controller` hosts, read from the
-    /// `UICollectionView` behind it. Empty until the list is on screen.
+    /// `UICollectionView` behind it. Empty until the list is on screen. The layout
+    /// pass makes SwiftUI apply its pending changes now, rather than on a later
+    /// frame that a busy CI runner can hold back for seconds.
     @MainActor
     private func listRows(in controller: UIViewController) -> [Int] {
         func descendants(of view: UIView) -> [UIView] {
             view.subviews + view.subviews.flatMap(descendants(of:))
         }
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
         guard let collectionView = descendants(of: controller.view).lazy.compactMap({ $0 as? UICollectionView }).first else {
             return []
         }
@@ -421,6 +425,8 @@ final class NearbyStopsViewModelTests: OBATestCase {
             window.isHidden = true
             window.rootViewController = nil
         }
+        // Puts the page in the window, which the navigation controller does on layout.
+        window.layoutIfNeeded()
         await controller.loadTask?.value
         await poll(until: { self.listRows(in: controller) == everyStop }, "The list never showed every nearby stop")
 
