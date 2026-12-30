@@ -117,3 +117,33 @@
 
 /* App Intents: what Siri asks when the rider asks to search without saying for what. */
 "search_intent.criteria_prompt" = "무엇을 검색하시겠어요?";
+
+/* App Intents: property title for a bookmark's display name in Shortcuts filters. */
+"bookmark_entity.property.name" = "이름";
+
+/* App Intents: property title for a bookmark's route short name in Shortcuts filters. */
+"bookmark_entity.property.route_name" = "노선";
+
+/* App Intents: property title for a bookmark's stop name in Shortcuts filters. */
+"bookmark_entity.property.stop_name" = "정류장";
+
+/* App Intents: property title for whether a bookmark is marked as a favorite in Shortcuts filters. */
+"bookmark_entity.property.is_favorite" = "즐겨찾기";
+
+/* App Intents: property title for a bookmark's transit region identifier in Shortcuts filters. */
+"bookmark_entity.property.region_identifier" = "지역";
+
+/* App Intents: description of the Find Bookmarks action in Shortcuts. */
+"bookmark_entity_query.find_description" = "지정한 필터와 일치하는 여정 북마크를 찾습니다.";
+
+/* App Intents: property title for a stop's display name in Shortcuts filters. */
+"stop_entity.property.name" = "이름";
+
+/* App Intents: property title for a stop's public code in Shortcuts filters. */
+"stop_entity.property.code" = "코드";
+
+/* App Intents: property title for a stop's transit region identifier in Shortcuts filters. */
+"stop_entity.property.region_identifier" = "지역";
+
+/* App Intents: description of the Find Stops action in Shortcuts. */
+"stop_entity_query.find_description" = "지정한 필터와 일치하는 대중교통 정류장을 찾습니다.";

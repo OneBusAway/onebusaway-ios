@@ -509,6 +509,7 @@ public class Application: CoreApplication, PushServiceDelegate {
         startRouteSpotlightIndexing()
         // Lets Open Route's picker offer every cached route, not only bookmarked ones.
         RouteEntityQuery.routeCache = stopCacheRepository
+        StopEntityQuery.stopCache = stopCacheRepository
 
         retireSyncedSpeedsIfUnsupported()
 
