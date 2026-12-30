@@ -226,16 +226,16 @@ struct TripPlannerMapDisplayModelTests {
     @Test("Camera targets are one-shot")
     func cameraTargetIsOneShot() {
         let model = makeModel()
-        #expect(model.cameraTarget == nil)
+        #expect(model.cameraRequest?.target == nil)
 
         let rect = MKMapRect(x: 100, y: 200, width: 300, height: 400)
         model.setVisibleMapRect(rect, edgePadding: .zero, animated: true)
-        #expect(model.cameraTarget == .rect(rect, edgePadding: .zero, animated: true))
+        #expect(model.cameraRequest?.target == .rect(rect, edgePadding: .zero, animated: true))
 
         // Without consumption the view would re-apply this on every unrelated body pass,
         // yanking the map back while the rider is panning.
         model.consumeCameraTarget()
-        #expect(model.cameraTarget == nil)
+        #expect(model.cameraRequest?.target == nil)
     }
 
     @Test("centerOnUserLocation is expressed as a camera target, not a direct move")
@@ -244,7 +244,7 @@ struct TripPlannerMapDisplayModelTests {
 
         model.centerOnUserLocation(animated: false)
 
-        #expect(model.cameraTarget == .userLocation(animated: false))
+        #expect(model.cameraRequest?.target == .userLocation(animated: false))
     }
 
     @Test("getCurrentRegion reports what the view last recorded")
@@ -323,7 +323,7 @@ struct TripPlannerMapDisplayModelTests {
         model.setControlsVisible(false)
 
         #expect(model.routes.count == 1)
-        #expect(model.cameraTarget == nil)
+        #expect(model.cameraRequest?.target == nil)
     }
 
     @Test("showUserLocation is recorded rather than acted on")
@@ -353,7 +353,7 @@ struct TripPlannerMapDisplayModelTests {
 
         #expect(model.routes.isEmpty)
         #expect(model.annotations.isEmpty)
-        #expect(model.cameraTarget == nil)
+        #expect(model.cameraRequest?.target == nil)
         #expect(model.wantsUserLocation == false)
         #expect(model.isShowingTrip == false)
     }
@@ -461,7 +461,7 @@ struct TripPlannerMapDisplayModelTests {
         ObservedChangeCounter {
             _ = model.routes
             _ = model.annotations
-            _ = model.cameraTarget
+            _ = model.cameraRequest
         }
     }
 
@@ -555,7 +555,7 @@ struct TripPlannerMapDisplayModelTests {
         let model = TripPlannerMapDisplayModel()
         let routes = ObservedChangeCounter { _ = model.routes }
         let annotations = ObservedChangeCounter { _ = model.annotations }
-        let camera = ObservedChangeCounter { _ = model.cameraTarget }
+        let camera = ObservedChangeCounter { _ = model.cameraRequest }
         let hidesStops = ObservedChangeCounter { _ = model.isShowingTrip }
 
         model.addRoute(
@@ -589,7 +589,7 @@ struct TripPlannerMapDisplayModelTests {
         let notifications = ObservedChangeCounter {
             _ = model.routes
             _ = model.annotations
-            _ = model.cameraTarget
+            _ = model.cameraRequest
             _ = model.visibleRegion
         }
 
@@ -598,7 +598,7 @@ struct TripPlannerMapDisplayModelTests {
         await Task.yield()
 
         #expect(notifications.count == 0)
-        #expect(model.cameraTarget == nil)
+        #expect(model.cameraRequest?.target == nil)
         #expect(model.getCurrentRegion().center.latitude == region.center.latitude)
     }
 }

@@ -83,9 +83,9 @@ import OTPKit
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
     /// Tracks the region whose per-region layer preset is currently applied.
-    private var currentRegionID: Int?
+    @ObservationIgnored private var currentRegionID: Int?
     /// Guards against re-persisting presets while restoring a newly selected region's state.
-    private var isApplyingRegionPreset = false
+    @ObservationIgnored private var isApplyingRegionPreset = false
 
     init(application: Application) {
         self.application = application

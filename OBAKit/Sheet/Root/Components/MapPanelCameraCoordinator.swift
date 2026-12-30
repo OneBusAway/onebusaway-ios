@@ -261,9 +261,9 @@ struct MapPanelCameraCoordinator: ViewModifier {
                 driver.applySearchTarget(target)
                 searchDisplay.consumeCameraTarget()
             }
-            .onChange(of: tripPlannerDisplay.cameraTarget) { _, target in
-                guard let target else { return }
-                driver.applyTripPlannerTarget(target)
+            .onChange(of: tripPlannerDisplay.cameraRequest) { _, request in
+                guard let request else { return }
+                driver.applyTripPlannerTarget(request.target)
                 tripPlannerDisplay.consumeCameraTarget()
             }
             .onChange(of: tripFocusDisplay.cameraTarget) { _, target in

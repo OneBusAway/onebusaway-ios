@@ -113,8 +113,7 @@ final class TripPlannerMapDisplayModel: OTPMapProvider {
 
     // MARK: - Camera
 
-    /// Where OTPKit wants the camera next. One-shot: the view applies it and calls
-    /// `consumeCameraTarget()`.
+    /// Where OTPKit wants the camera.
     ///
     /// Modelled on `MapSearchDisplayModel.CameraTarget` for the reason documented there —
     /// `body` re-runs on unrelated state changes, including every frame of a sheet drag,
@@ -144,12 +143,28 @@ final class TripPlannerMapDisplayModel: OTPMapProvider {
         }
     }
 
-    /// Observed through `changeCount`, as `routes` is.
-    private(set) var cameraTarget: CameraTarget? {
-        get { _ = changeCount; return storedCameraTarget }
-        set { storedCameraTarget = newValue }
+    /// One request for a camera move. Numbered, so asking for the same place again
+    /// still differs from the last request: `consumeCameraTarget()` clears silently,
+    /// and the view's `onChange` would otherwise see no change and skip the move.
+    struct CameraRequest: Equatable {
+        let number: Int
+        let target: CameraTarget
     }
-    @ObservationIgnored private var storedCameraTarget: CameraTarget?
+
+    /// The camera move OTPKit wants next. One-shot: the view applies it and calls
+    /// `consumeCameraTarget()`. Observed through `changeCount`, as `routes` is.
+    private(set) var cameraRequest: CameraRequest? {
+        get { _ = changeCount; return storedCameraRequest }
+        set { storedCameraRequest = newValue }
+    }
+    @ObservationIgnored private var storedCameraRequest: CameraRequest?
+    @ObservationIgnored private var cameraRequestCount = 0
+
+    private func requestCamera(_ target: CameraTarget) {
+        cameraRequestCount &+= 1
+        cameraRequest = CameraRequest(number: cameraRequestCount, target: target)
+        scheduleChangeNotification()
+    }
 
     /// The map's current visible region, pushed in by the view on every camera settle.
     ///
@@ -214,7 +229,7 @@ final class TripPlannerMapDisplayModel: OTPMapProvider {
     /// just applied the target, so nothing needs to re-read on account of the clear — and
     /// notifying from there would be the very mid-update notification this model exists to avoid.
     func consumeCameraTarget() {
-        cameraTarget = nil
+        cameraRequest = nil
     }
 
     /// Forwards a map tap to OTPKit, if it asked for them.
@@ -232,7 +247,7 @@ final class TripPlannerMapDisplayModel: OTPMapProvider {
     func clear() {
         routes.removeAll()
         annotations.removeAll()
-        cameraTarget = nil
+        cameraRequest = nil
         wantsUserLocation = false
         scheduleChangeNotification()
     }
@@ -324,8 +339,7 @@ final class TripPlannerMapDisplayModel: OTPMapProvider {
     // MARK: - OTPMapProvider: camera
 
     func setRegion(_ region: MKCoordinateRegion, animated: Bool) {
-        cameraTarget = .region(region, animated: animated)
-        scheduleChangeNotification()
+        requestCamera(.region(region, animated: animated))
     }
 
     func setVisibleMapRect(
@@ -333,8 +347,7 @@ final class TripPlannerMapDisplayModel: OTPMapProvider {
         edgePadding: UIEdgeInsets,
         animated: Bool
     ) {
-        cameraTarget = .rect(mapRect, edgePadding: edgePadding, animated: animated)
-        scheduleChangeNotification()
+        requestCamera(.rect(mapRect, edgePadding: edgePadding, animated: animated))
     }
 
     func getCurrentRegion() -> MKCoordinateRegion {
@@ -362,8 +375,7 @@ final class TripPlannerMapDisplayModel: OTPMapProvider {
     }
 
     func centerOnUserLocation(animated: Bool) {
-        cameraTarget = .userLocation(animated: animated)
-        scheduleChangeNotification()
+        requestCamera(.userLocation(animated: animated))
     }
 
     // MARK: - OTPMapProvider: map configuration
