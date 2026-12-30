@@ -137,11 +137,11 @@ struct RouteStopsSheetView: View {
     }
 }
 
-/// A route's stops under a title bar with its name and a Close button: one
-/// direction at a time, in travel order, with a picker when the route has more than
-/// one. Shared by the map panel's `RouteStopsSheetView` and the classic layout's
-/// `RouteStopsViewController`, each of which says what a tap does and holds the
-/// direction, since each draws it on its own map.
+/// A route's stops under a title bar with its name, a Close button and a
+/// `SavedRouteButton`: one direction at a time, in travel order, with a picker when
+/// the route has more than one. Shared by the map panel's `RouteStopsSheetView` and
+/// the classic layout's `RouteStopsViewController`, each of which says what a tap
+/// does and holds the direction, since each draws it on its own map.
 struct RouteStopsView: View {
     let stopsForRoute: StopsForRoute
     let application: Application
@@ -237,6 +237,11 @@ struct RouteStopsView: View {
                     }
                     ToolbarItem(placement: .topBarLeading) {
                         SheetDismissButton(.close) { onClose() }
+                    }
+                    if let route = stopsForRoute.route {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            SavedRouteButton(route: route, model: application.savedRoutes)
+                        }
                     }
                 }
         }

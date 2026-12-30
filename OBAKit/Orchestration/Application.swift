@@ -122,6 +122,11 @@ public class Application: CoreApplication, PushServiceDelegate {
 
     lazy var bookmarkIntentDonations = makeBookmarkIntentDonations()
 
+    /// One for the whole app; see `SavedRoutesModel`.
+    lazy var savedRoutes = SavedRoutesModel(store: userDataStore, regionsService: regionsService) { [weak self] destination in
+        self?.queueOrOpenRoute(destination)
+    }
+
     /// The stop `OpenStopIntent` last asked to open, until that stop's page takes
     /// it. See `donateOpenStop(_:publishing:replacing:)`.
     var stopOpenedByIntent: AppLinksRouter.StopDestination?

@@ -101,6 +101,84 @@ final class BookmarksListViewTests: OBATestCase {
         host.view.layoutIfNeeded()
     }
 
+    // MARK: - Saved Routes
+
+    /// Hosts the list and hands `body` a function that counts its rows, one number
+    /// per section. Empty when the empty state shows instead. Read from the
+    /// collection view: SwiftUI's accessibility elements only exist while the
+    /// simulator's accessibility runtime is on.
+    private func withHostedList(
+        _ viewModel: BookmarksViewModel,
+        _ presentation: BookmarksListView.Presentation,
+        _ body: (_ rows: @escaping () -> [Int]) async throws -> Void
+    ) async throws {
+        let view = BookmarksListView(viewModel: viewModel, navigation: makeNavigationHandler(), presentation: presentation)
+            .defaultAppStorage(userDefaults)
+        let host = UIHostingController(rootView: view)
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        try await body {
+            host.view.layoutIfNeeded()
+            guard let list = host.view.nearestDescendantScrollView() as? UICollectionView else { return [] }
+            return (0..<list.numberOfSections).map { list.numberOfItems(inSection: $0) }
+        }
+    }
+
+    private func saveRoutes(_ ids: [RouteID], in app: Application) throws {
+        for id in ids {
+            app.userDataStore.add(savedRoute: try SavedRoutesStoreTests.makeSavedRoute(id))
+        }
+    }
+
+    /// A rider with saved routes and no bookmarks must not be told there are none.
+    @Test(arguments: [BookmarksListView.Presentation.tab, .sheet])
+    func `Saved routes alone replace the empty state, and deleting the last brings it back`(
+        presentation: BookmarksListView.Presentation
+    ) async throws {
+        let app = createApplication()
+        let viewModel = BookmarksViewModel(application: app)
+        viewModel.start()
+
+        try await withHostedList(viewModel, presentation) { rows in
+            #expect(rows() == [])
+
+            try saveRoutes(["1_1", "1_2", "1_3"], in: app)
+            await poll(until: { rows() == [3] }, "The saved routes never appeared")
+
+            for savedRoute in app.savedRoutes.routes {
+                app.savedRoutes.delete(savedRoute)
+            }
+            await poll(until: { rows() == [] }, "The empty state never came back")
+        }
+    }
+
+    @Test(arguments: [BookmarksListView.Presentation.tab, .sheet])
+    func `Saved routes follow the bookmarks, and their section collapses`(
+        presentation: BookmarksListView.Presentation
+    ) async throws {
+        let app = createApplication()
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        app.userDataStore.add(Bookmark(name: "Commute Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: stop), to: nil)
+        try saveRoutes(["1_1", "1_2"], in: app)
+        let viewModel = BookmarksViewModel(application: app)
+        viewModel.start()
+
+        try await withHostedList(viewModel, presentation) { rows in
+            await poll(until: { rows() == [1, 2] }, "The bookmark and the two routes never appeared")
+
+            viewModel.toggleSectionCollapsed(BookmarksViewModel.savedRoutesSectionID)
+
+            await poll(until: { rows() == [1, 0] }, "The Routes section never collapsed")
+        }
+        #expect(BookmarksViewModel(application: app).isCollapsed(sectionID: BookmarksViewModel.savedRoutesSectionID))
+    }
+
     // MARK: - Navigation Handler Wiring
 
     @Test func `BookmarksNavigationHandler forwards bookmark actions and refresh`() async throws {
