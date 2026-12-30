@@ -135,7 +135,7 @@ final class RegionStopSyncGate: Sendable {
 protocol StopsForAgencyFetching: Sendable {
     func getAgencyIDs() async throws -> [String]
     func isMaglevServer() async throws -> Bool
-    func getStopsForAgency(id: String, ifNoneMatch etag: String?) async throws -> StopsForAgencyResult
+    func getStopsForAgency(id: String, ifNoneMatch etag: String?, ifModifiedSince lastModified: String?) async throws -> StopsForAgencyResult
 }
 
 extension RESTAPIService: StopsForAgencyFetching {
@@ -161,19 +161,22 @@ final class RegionStopSyncService: Sendable {
     private let now: @Sendable () -> Date
     private let batchSize: Int
     private let networkPathPolicy: NetworkPathPolicy?
+    private let skipMultiAgencyMaglev: Bool
 
     init(
         repository: StopCacheRepository,
         appVersion: String,
         now: @escaping @Sendable () -> Date = { Date() },
         batchSize: Int = 500,
-        networkPathPolicy: NetworkPathPolicy? = nil
+        networkPathPolicy: NetworkPathPolicy? = nil,
+        skipMultiAgencyMaglev: Bool = true
     ) {
         self.repository = repository
         self.appVersion = appVersion
         self.now = now
         self.batchSize = batchSize
         self.networkPathPolicy = networkPathPolicy
+        self.skipMultiAgencyMaglev = skipMultiAgencyMaglev
     }
 
     /// Syncs `regionID` through `fetcher` if `RegionStopSyncPolicy` says it's due.
@@ -198,22 +201,29 @@ final class RegionStopSyncService: Sendable {
             return false
         }
 
-        let etag: String?
+        let useConditionalHeaders: Bool
         let constraints = networkPathPolicy?.currentConstraints ?? .unconstrained
         switch RegionStopSyncPolicy.decision(for: previous, now: now(), appVersion: appVersion, constraints: constraints) {
         case .skip:
             return false
         case .full:
-            etag = nil
-        case .conditional(let previousETag):
-            etag = previousETag
+            useConditionalHeaders = false
+        case .conditional:
+            useConditionalHeaders = true
         }
 
         let start = now()
         let syncID = UUID().uuidString
         do {
             return try await Logger.Signpost.measureAsync("RegionStopSync") {
-                try await run(regionID: regionID, fetcher: fetcher, start: start, etag: etag, previous: previous, syncID: syncID)
+                try await run(
+                    regionID: regionID,
+                    fetcher: fetcher,
+                    start: start,
+                    useConditionalHeaders: useConditionalHeaders,
+                    previous: previous,
+                    syncID: syncID
+                )
             }
         } catch is CancellationError {
             try? repository.discardStagedStops(regionId: regionID, syncID: syncID)
@@ -224,24 +234,31 @@ final class RegionStopSyncService: Sendable {
             // CancellationError; either way a cancelled sync records nothing.
             if Task.isCancelled { return false }
             Logger.error("Region stop sync of region \(regionID) failed: \(error)")
-            record(.failed, regionID: regionID, at: start, lastSuccessAt: previous?.lastSuccessAt, etag: previous?.etag, publishedSyncID: previous?.publishedSyncID)
+            recordFailed(regionID: regionID, at: start, previous: previous)
             return false
         }
     }
 
     /// Returns whether it wrote stops.
-    private func run(regionID: Int, fetcher: any StopsForAgencyFetching, start: Date, etag: String?, previous: RegionStopSyncState?, syncID: String) async throws -> Bool {
+    private func run(
+        regionID: Int,
+        fetcher: any StopsForAgencyFetching,
+        start: Date,
+        useConditionalHeaders: Bool,
+        previous: RegionStopSyncState?,
+        syncID: String
+    ) async throws -> Bool {
         let agencyIDs = try await fetcher.getAgencyIDs()
         try Task.checkCancellation()
         guard !agencyIDs.isEmpty else {
             Logger.warn("Region stop sync: region \(regionID)'s server lists no agencies.")
-            record(.failed, regionID: regionID, at: start, lastSuccessAt: previous?.lastSuccessAt, etag: previous?.etag, publishedSyncID: previous?.publishedSyncID)
+            recordFailed(regionID: regionID, at: start, previous: previous)
             return false
         }
 
         let isMaglev = try await fetcher.isMaglevServer()
         try Task.checkCancellation()
-        if isMaglev && agencyIDs.count > 1 {
+        if isMaglev && skipMultiAgencyMaglev && agencyIDs.count > 1 {
             // maglev lists a stop shared by two agencies under each of them with a
             // different ID, and the map would show both. The issue's interim answer
             // is to skip such regions; every live multi-agency region runs Java.
@@ -250,8 +267,15 @@ final class RegionStopSyncService: Sendable {
             return false
         }
 
-        guard case let .finished(failedAgencies, newETag, wroteAny) = try await fetchAgencies(
-            agencyIDs, regionID: regionID, fetcher: fetcher, start: start, etag: etag, isMaglev: isMaglev, previous: previous, syncID: syncID
+        guard case let .finished(failedAgencies, notModifiedAgencyIDs, newValidators, wroteAny) = try await fetchAgencies(
+            agencyIDs,
+            regionID: regionID,
+            fetcher: fetcher,
+            start: start,
+            useConditionalHeaders: useConditionalHeaders,
+            isMaglev: isMaglev,
+            previous: previous,
+            syncID: syncID
         ) else { return false }
 
         // Cancellation is checked before publication. Once the marker is saved,
@@ -261,70 +285,152 @@ final class RegionStopSyncService: Sendable {
 
         return try publish(
             regionID: regionID,
+            firstAgencyID: agencyIDs.first,
             start: start,
-            newETag: newETag,
+            newValidators: newValidators,
             previous: previous,
             syncID: syncID,
             failedAgencies: failedAgencies,
+            notModifiedAgencyIDs: notModifiedAgencyIDs,
             totalAgencies: agencyIDs.count,
-            wroteAny: wroteAny
+            wroteAny: wroteAny,
+            isMaglev: isMaglev
         )
     }
 
     private func publish(
         regionID: Int,
+        firstAgencyID: String?,
         start: Date,
-        newETag: String?,
+        newValidators: [String: AgencySyncValidator],
         previous: RegionStopSyncState?,
         syncID: String,
         failedAgencies: Int,
+        notModifiedAgencyIDs: Set<String>,
         totalAgencies: Int,
-        wroteAny: Bool
+        wroteAny: Bool,
+        isMaglev: Bool
     ) throws -> Bool {
         if failedAgencies == totalAgencies {
-            record(.failed, regionID: regionID, at: start, lastSuccessAt: previous?.lastSuccessAt, etag: previous?.etag, publishedSyncID: previous?.publishedSyncID)
+            recordFailed(regionID: regionID, at: start, previous: previous)
             return wroteAny
         }
         if failedAgencies > 0 {
-            guard wroteAny else {
-                record(.failed, regionID: regionID, at: start, lastSuccessAt: previous?.lastSuccessAt, etag: previous?.etag, publishedSyncID: previous?.publishedSyncID)
-                return false
-            }
-            if let previousSyncID = previous?.publishedSyncID {
-                try repository.carryOverStagedStops(regionId: regionID, fromSyncID: previousSyncID, toSyncID: syncID)
-            }
-            guard record(.partial, regionID: regionID, at: start, lastSuccessAt: previous?.lastSuccessAt, etag: previous?.etag, publishedSyncID: syncID) else {
-                try? repository.discardStagedStops(regionId: regionID, syncID: syncID)
-                return false
-            }
-            cleanupAfterPublish(regionID: regionID, currentSyncID: syncID)
-            return wroteAny
+            return try publishPartial(
+                regionID: regionID,
+                firstAgencyID: firstAgencyID,
+                start: start,
+                newValidators: newValidators,
+                previous: previous,
+                syncID: syncID,
+                wroteAny: wroteAny,
+                isMaglev: isMaglev
+            )
+        }
+
+        let firstValidator = firstAgencyID.flatMap { newValidators[$0] }
+        let hasCarriedOverAgencies = !notModifiedAgencyIDs.isEmpty
+        var carriedOverAny = false
+        if hasCarriedOverAgencies, let previousSyncID = previous?.publishedSyncID {
+            carriedOverAny = try repository.carryOverStagedStops(
+                regionId: regionID,
+                fromSyncID: previousSyncID,
+                toSyncID: syncID,
+                agencyIDs: notModifiedAgencyIDs
+            )
         }
 
         // Every agency empty is more likely a server problem than a region with
         // no stops, so it doesn't empty the stops the map already cached.
-        if wroteAny {
-            let state = RegionStopSyncState(
-                regionId: regionID,
-                outcome: .complete,
-                lastAttemptAt: start,
-                lastSuccessAt: start,
-                etag: newETag,
-                appVersion: appVersion,
-                publishedSyncID: syncID
+        guard wroteAny || carriedOverAny else {
+            record(
+                .complete,
+                regionID: regionID,
+                at: start,
+                lastSuccessAt: hasCarriedOverAgencies ? previous?.lastSuccessAt : start,
+                etag: firstValidator?.etag,
+                lastModified: firstValidator?.lastModified,
+                agencyValidators: newValidators,
+                publishedSyncID: previous?.publishedSyncID
             )
-            do {
-                try repository.publishCompleteSync(state)
-            } catch {
-                Logger.error("Region stop sync: couldn't publish complete snapshot for region \(regionID): \(error)")
-                try? repository.discardStagedStops(regionId: regionID, syncID: syncID)
-                return false
-            }
-            cleanupAfterPublish(regionID: regionID, currentSyncID: syncID, purgeLegacyOlderThan: start)
-        } else {
-            guard record(.complete, regionID: regionID, at: start, lastSuccessAt: start, etag: newETag, publishedSyncID: previous?.publishedSyncID) else { return false }
+            return false
         }
-        return wroteAny
+
+        let state = RegionStopSyncState(
+            regionId: regionID,
+            outcome: .complete,
+            lastAttemptAt: start,
+            lastSuccessAt: hasCarriedOverAgencies ? (previous?.lastSuccessAt ?? start) : start,
+            etag: firstValidator?.etag,
+            appVersion: appVersion,
+            publishedSyncID: syncID,
+            lastModified: firstValidator?.lastModified,
+            agencyValidators: newValidators
+        )
+        do {
+            try repository.publishCompleteSync(state)
+        } catch {
+            Logger.error("Region stop sync: couldn't publish complete snapshot for region \(regionID): \(error)")
+            try? repository.discardStagedStops(regionId: regionID, syncID: syncID)
+            return false
+        }
+        cleanupAfterPublish(
+            regionID: regionID,
+            currentSyncID: syncID,
+            purgeLegacyOlderThan: hasCarriedOverAgencies ? nil : start
+        )
+        return true
+    }
+
+    private func publishPartial(
+        regionID: Int,
+        firstAgencyID: String?,
+        start: Date,
+        newValidators: [String: AgencySyncValidator],
+        previous: RegionStopSyncState?,
+        syncID: String,
+        wroteAny: Bool,
+        isMaglev: Bool
+    ) throws -> Bool {
+        guard wroteAny else {
+            recordFailed(regionID: regionID, at: start, previous: previous)
+            return false
+        }
+        if let previousSyncID = previous?.publishedSyncID {
+            try repository.carryOverStagedStops(regionId: regionID, fromSyncID: previousSyncID, toSyncID: syncID)
+        }
+        let persistedETag: String?
+        let persistedLastModified: String?
+        let persistedValidators: [String: AgencySyncValidator]
+        if isMaglev {
+            var mergedValidators = previous?.agencyValidators ?? [:]
+            for (agencyID, validator) in newValidators {
+                mergedValidators[agencyID] = validator
+            }
+            let firstValidator = firstAgencyID.flatMap { mergedValidators[$0] }
+            persistedETag = firstValidator?.etag ?? previous?.etag
+            persistedLastModified = firstValidator?.lastModified ?? previous?.lastModified
+            persistedValidators = mergedValidators
+        } else {
+            persistedETag = nil
+            persistedLastModified = nil
+            persistedValidators = [:]
+        }
+        guard record(
+            .partial,
+            regionID: regionID,
+            at: start,
+            lastSuccessAt: previous?.lastSuccessAt,
+            etag: persistedETag,
+            lastModified: persistedLastModified,
+            agencyValidators: persistedValidators,
+            publishedSyncID: syncID
+        ) else {
+            try? repository.discardStagedStops(regionId: regionID, syncID: syncID)
+            return false
+        }
+        cleanupAfterPublish(regionID: regionID, currentSyncID: syncID)
+        return true
     }
 
     private func cleanupAfterPublish(regionID: Int, currentSyncID: String, purgeLegacyOlderThan date: Date? = nil) {
@@ -339,7 +445,12 @@ final class RegionStopSyncService: Sendable {
     /// endpoint, or nothing changed), or with what's left for `run` to record.
     private enum AgencyPass {
         case recorded
-        case finished(failedAgencies: Int, newETag: String?, wroteAny: Bool)
+        case finished(
+            failedAgencies: Int,
+            notModifiedAgencyIDs: Set<String>,
+            newValidators: [String: AgencySyncValidator],
+            wroteAny: Bool
+        )
     }
 
     /// Fetches and writes each agency in order. Only the first agency can prove
@@ -349,19 +460,28 @@ final class RegionStopSyncService: Sendable {
         regionID: Int,
         fetcher: any StopsForAgencyFetching,
         start: Date,
-        etag: String?,
+        useConditionalHeaders: Bool,
         isMaglev: Bool,
         previous: RegionStopSyncState?,
         syncID: String
     ) async throws -> AgencyPass {
+        let sendConditionalHeaders = useConditionalHeaders && isMaglev
         var failedAgencies = 0
-        var newETag: String?
+        var notModifiedAgencyIDs = Set<String>()
+        var newValidators: [String: AgencySyncValidator] = [:]
         var wroteAny = false
         for (index, agencyID) in agencyIDs.enumerated() {
             try Task.checkCancellation()
+            let requestValidator = sendConditionalHeaders
+                ? previous?.validator(forAgencyID: agencyID, isFirstAgency: index == 0)
+                : nil
             let result: StopsForAgencyResult
             do {
-                result = try await fetcher.getStopsForAgency(id: agencyID, ifNoneMatch: index == 0 ? etag : nil)
+                result = try await fetcher.getStopsForAgency(
+                    id: agencyID,
+                    ifNoneMatch: requestValidator?.etag,
+                    ifModifiedSince: requestValidator?.lastModified
+                )
             } catch let error as APIError where index == 0 && error.meansStopsForAgencyUnsupported {
                 Logger.info("Region stop sync: region \(regionID)'s server has no stops-for-agency.")
                 record(.unsupported, regionID: regionID, at: start, lastSuccessAt: nil, etag: nil, publishedSyncID: previous?.publishedSyncID)
@@ -375,7 +495,7 @@ final class RegionStopSyncService: Sendable {
                     // Low Data Mode refuses every agency alike; the retry comes later.
                     Logger.info("Region stop sync: Low Data Mode is on, so region \(regionID) waits.")
                     try? repository.discardStagedStops(regionId: regionID, syncID: syncID)
-                    record(.failed, regionID: regionID, at: start, lastSuccessAt: previous?.lastSuccessAt, etag: previous?.etag, publishedSyncID: previous?.publishedSyncID)
+                    recordFailed(regionID: regionID, at: start, previous: previous)
                     return .recorded
                 }
                 Logger.warn("Region stop sync: agency \(agencyID) of region \(regionID) failed: \(error)")
@@ -385,22 +505,21 @@ final class RegionStopSyncService: Sendable {
 
             switch result {
             case .notModified:
-                // maglev's ETag fingerprints the whole feed: nothing in the region changed.
-                // The rows keep the last full sync's stamp, so `lastSuccessAt` keeps it
-                // too, and the weekly full sync restamps them before the 30-day purge.
-                record(.complete, regionID: regionID, at: start, lastSuccessAt: previous?.lastSuccessAt, etag: etag, publishedSyncID: previous?.publishedSyncID)
-                return .recorded
-            case .stops(let stops, let responseETag):
-                if index == 0 && isMaglev {
-                    newETag = responseETag
+                notModifiedAgencyIDs.insert(agencyID)
+                if isMaglev, let requestValidator {
+                    newValidators[agencyID] = requestValidator
                 }
-                var batchStart = 0
-                while batchStart < stops.count {
-                    let batchEnd = min(batchStart + batchSize, stops.count)
-                    try Task.checkCancellation()
-                    try repository.stageSyncedStops(Array(stops[batchStart..<batchEnd]), regionId: regionID, syncID: syncID, syncedAt: start)
-                    batchStart = batchEnd
+            case .stops(let stops, let responseETag, let responseLastModified):
+                // Only maglev's validators identify the feed: the Java server's ETag
+                // changes on every response and never answers 304, so persisting Java
+                // validators would trigger daily full downloads instead of weekly ones.
+                if isMaglev {
+                    let validator = AgencySyncValidator(etag: responseETag, lastModified: responseLastModified)
+                    if !validator.isEmpty {
+                        newValidators[agencyID] = validator
+                    }
                 }
+                try stageStops(stops, regionID: regionID, agencyID: agencyID, syncID: syncID, syncedAt: start)
                 wroteAny = wroteAny || !stops.isEmpty
             }
         }
@@ -409,12 +528,82 @@ final class RegionStopSyncService: Sendable {
         // boundary for the whole sync. Staged batches remain invisible until it.
         try Task.checkCancellation()
 
-        return .finished(failedAgencies: failedAgencies, newETag: newETag, wroteAny: wroteAny)
+        // Fast freshness renewal when every agency returned 304 Not Modified:
+        // update attempt timestamp without touching SQLite stop/route rows.
+        if notModifiedAgencyIDs.count == Set(agencyIDs).count && failedAgencies == 0 && !wroteAny {
+            record(
+                .complete,
+                regionID: regionID,
+                at: start,
+                lastSuccessAt: previous?.lastSuccessAt,
+                etag: isMaglev ? previous?.etag : nil,
+                lastModified: isMaglev ? previous?.lastModified : nil,
+                agencyValidators: isMaglev ? (previous?.agencyValidators ?? [:]) : [:],
+                publishedSyncID: previous?.publishedSyncID
+            )
+            return .recorded
+        }
+
+        return .finished(
+            failedAgencies: failedAgencies,
+            notModifiedAgencyIDs: notModifiedAgencyIDs,
+            newValidators: newValidators,
+            wroteAny: wroteAny
+        )
+    }
+
+    private func stageStops(_ stops: [Stop], regionID: Int, agencyID: String, syncID: String, syncedAt: Date) throws {
+        var batchStart = 0
+        while batchStart < stops.count {
+            let batchEnd = min(batchStart + batchSize, stops.count)
+            try Task.checkCancellation()
+            try repository.stageSyncedStops(
+                Array(stops[batchStart..<batchEnd]),
+                regionId: regionID,
+                syncID: syncID,
+                syncedAt: syncedAt,
+                agencyID: agencyID
+            )
+            batchStart = batchEnd
+        }
     }
 
     @discardableResult
-    private func record(_ outcome: RegionStopSyncState.Outcome, regionID: Int, at attempt: Date, lastSuccessAt: Date?, etag: String?, publishedSyncID: String? = nil) -> Bool {
-        let state = RegionStopSyncState(regionId: regionID, outcome: outcome, lastAttemptAt: attempt, lastSuccessAt: lastSuccessAt, etag: etag, appVersion: appVersion, publishedSyncID: publishedSyncID)
+    private func recordFailed(regionID: Int, at attempt: Date, previous: RegionStopSyncState?) -> Bool {
+        record(
+            .failed,
+            regionID: regionID,
+            at: attempt,
+            lastSuccessAt: previous?.lastSuccessAt,
+            etag: previous?.etag,
+            lastModified: previous?.lastModified,
+            agencyValidators: previous?.agencyValidators ?? [:],
+            publishedSyncID: previous?.publishedSyncID
+        )
+    }
+
+    @discardableResult
+    private func record(
+        _ outcome: RegionStopSyncState.Outcome,
+        regionID: Int,
+        at attempt: Date,
+        lastSuccessAt: Date?,
+        etag: String?,
+        lastModified: String? = nil,
+        agencyValidators: [String: AgencySyncValidator] = [:],
+        publishedSyncID: String? = nil
+    ) -> Bool {
+        let state = RegionStopSyncState(
+            regionId: regionID,
+            outcome: outcome,
+            lastAttemptAt: attempt,
+            lastSuccessAt: lastSuccessAt,
+            etag: etag,
+            appVersion: appVersion,
+            publishedSyncID: publishedSyncID,
+            lastModified: lastModified,
+            agencyValidators: agencyValidators
+        )
         do {
             try repository.saveSyncState(state)
             return true

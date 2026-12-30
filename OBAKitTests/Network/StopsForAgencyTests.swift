@@ -42,12 +42,17 @@ final class StopsForAgencyTests: OBATestCase {
         HTTPURLResponse(url: baseURL, statusCode: statusCode, httpVersion: "2", headerFields: ["Content-Type": contentType])!
     }
 
-    @Test func `Stops for an agency arrive with their routes, region and ETag`() async throws {
-        _ = mock(path: "/api/where/stops-for-agency/1.json", data: Fixtures.loadData(file: "stops-for-agency-tampa-1.json"), headers: ["ETag": "3f9a"])
+    @Test func `Stops for an agency arrive with their routes, region, ETag, and Last-Modified`() async throws {
+        let lastModifiedHeader = "Wed, 21 Oct 2015 07:28:00 GMT"
+        _ = mock(
+            path: "/api/where/stops-for-agency/1.json",
+            data: Fixtures.loadData(file: "stops-for-agency-tampa-1.json"),
+            headers: ["ETag": "3f9a", "Last-Modified": lastModifiedHeader]
+        )
 
         let result = try await service.getStopsForAgency(id: "1")
 
-        guard case let .stops(stops, etag) = result else {
+        guard case let .stops(stops, etag, lastModified) = result else {
             Issue.record("Expected stops, got \(result)")
             return
         }
@@ -56,11 +61,12 @@ final class StopsForAgencyTests: OBATestCase {
         #expect(stops.first?.routes.map(\.shortName) == ["45"])
         #expect(stops.first?.regionIdentifier == pugetSoundRegionIdentifier)
         #expect(etag == "3f9a")
+        #expect(lastModified == lastModifiedHeader)
     }
 
     /// A region can be megabytes: it must not download on Low Data Mode, must
     /// outlast the usual 10 s timeout, and must reach the server so a 304 is real.
-    @Test func `The request skips Low Data Mode and the cache, and sends the ETag only when given`() async throws {
+    @Test func `The request skips Low Data Mode and the cache, and sends conditional headers only when given`() async throws {
         let fixture = Fixtures.loadData(file: "stops-for-agency-tampa-1.json")
         let plain = mock(path: "/api/where/stops-for-agency/1.json", data: fixture)
         _ = try await service.getStopsForAgency(id: "1")
@@ -70,10 +76,12 @@ final class StopsForAgencyTests: OBATestCase {
         #expect(request.cachePolicy == .reloadIgnoringLocalCacheData)
         #expect(request.timeoutInterval == 60)
         #expect(request.value(forHTTPHeaderField: "If-None-Match") == nil)
+        #expect(request.value(forHTTPHeaderField: "If-Modified-Since") == nil)
 
         let conditional = mock(path: "/api/where/stops-for-agency/2.json", data: fixture)
-        _ = try await service.getStopsForAgency(id: "2", ifNoneMatch: "3f9a")
+        _ = try await service.getStopsForAgency(id: "2", ifNoneMatch: "3f9a", ifModifiedSince: "Wed, 21 Oct 2015 07:28:00 GMT")
         #expect(conditional.value?.value(forHTTPHeaderField: "If-None-Match") == "3f9a")
+        #expect(conditional.value?.value(forHTTPHeaderField: "If-Modified-Since") == "Wed, 21 Oct 2015 07:28:00 GMT")
     }
 
     @Test func `A 304 means nothing changed`() async throws {

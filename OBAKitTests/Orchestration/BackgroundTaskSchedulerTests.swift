@@ -323,7 +323,7 @@ struct BackgroundTaskSchedulerTests {
         let repository = StopCacheRepository(database: database)
         let fetcher = FakeStopsForAgencyFetcher(
             agencyIDs: ["1"],
-            answers: ["1": .success(.stops([makeStop("1_100"), makeStop("1_200")], etag: nil))]
+            answers: ["1": .success(.stops([makeStop("1_100"), makeStop("1_200")], etag: nil, lastModified: nil))]
         )
         let writtenRegions = Mutex<[Int]>([])
         let syncDate = Date(timeIntervalSince1970: 1_790_000_000)
@@ -369,7 +369,7 @@ struct BackgroundTaskSchedulerTests {
         let repository = StopCacheRepository(database: database)
         let fetcher = FakeStopsForAgencyFetcher(
             agencyIDs: ["1"],
-            answers: ["1": .success(.stops([makeStop("1_100")], etag: nil))]
+            answers: ["1": .success(.stops([makeStop("1_100")], etag: nil, lastModified: nil))]
         )
         await fetcher.hold(agency: "1", failingWith: CancellationError())
 
@@ -453,8 +453,8 @@ struct BackgroundTaskSchedulerTests {
         let foregroundFetcher = FakeStopsForAgencyFetcher(
             agencyIDs: ["1", "2"],
             answers: [
-                "1": .success(.stops([makeStop("1_fg_1")], etag: nil)),
-                "2": .success(.stops([makeStop("2_fg_2")], etag: nil)),
+                "1": .success(.stops([makeStop("1_fg_1")], etag: nil, lastModified: nil)),
+                "2": .success(.stops([makeStop("2_fg_2")], etag: nil, lastModified: nil)),
             ]
         )
         // Hold foreground sync after agency 1's rows are staged and agency 2 is waiting,
@@ -473,7 +473,7 @@ struct BackgroundTaskSchedulerTests {
 
         let backgroundFetcher = FakeStopsForAgencyFetcher(
             agencyIDs: ["1"],
-            answers: ["1": .success(.stops([makeStop("1_bg_1")], etag: nil))]
+            answers: ["1": .success(.stops([makeStop("1_bg_1")], etag: nil, lastModified: nil))]
         )
         let backgroundWrites = Mutex<[Int]>([])
         let handler = BackgroundStopSyncHandler(
@@ -515,7 +515,7 @@ struct BackgroundTaskSchedulerTests {
 
         let foregroundFetcher = FakeStopsForAgencyFetcher(
             agencyIDs: ["1"],
-            answers: ["1": .success(.stops([makeStop("1_fg_1")], etag: nil))]
+            answers: ["1": .success(.stops([makeStop("1_fg_1")], etag: nil, lastModified: nil))]
         )
         await foregroundFetcher.hold(agency: "1")
 
@@ -530,7 +530,7 @@ struct BackgroundTaskSchedulerTests {
 
         let backgroundFetcher = FakeStopsForAgencyFetcher(
             agencyIDs: ["1"],
-            answers: ["1": .success(.stops([makeStop("1_bg_1")], etag: nil))]
+            answers: ["1": .success(.stops([makeStop("1_bg_1")], etag: nil, lastModified: nil))]
         )
         let handler = BackgroundStopSyncHandler(
             taskIdentifier: Self.stopSyncID,

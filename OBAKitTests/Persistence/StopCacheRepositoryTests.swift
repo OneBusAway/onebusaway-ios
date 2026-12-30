@@ -894,6 +894,55 @@ final class StopCacheRepositoryTests {
         #expect(resolvedStop1?.routes?.first?.shortName == "1_already")
     }
 
+    @Test func `Carry over staged stops scoped to agency IDs preserves only matching agencies and drops deleted stops`() throws {
+        let fromSyncID = "sync_from_scoped"
+        let toSyncID = "sync_to_scoped"
+
+        let agency1Stops = [
+            makeStop(id: "1_a", routes: [makeRoute(id: "1_r1", shortName: "10")]),
+            makeStop(id: "1_b", routes: [makeRoute(id: "1_r2", shortName: "11")])
+        ]
+        let agency2Stops = [
+            makeStop(id: "2_deleted", routes: [makeRoute(id: "2_r_old", shortName: "20")]),
+            makeStop(id: "2_kept", routes: [makeRoute(id: "2_r_kept", shortName: "21")])
+        ]
+        try repository.stageSyncedStops(agency1Stops, regionId: 1, syncID: fromSyncID, syncedAt: Date(), agencyID: "1")
+        try repository.stageSyncedStops(agency2Stops, regionId: 1, syncID: fromSyncID, syncedAt: Date(), agencyID: "2")
+
+        // Agency 2 answered 200 without 2_deleted and with new stop 2_added.
+        let agency2Updated = [
+            makeStop(id: "2_kept", routes: [makeRoute(id: "2_r_kept", shortName: "21")]),
+            makeStop(id: "2_added", routes: [makeRoute(id: "2_r_new", shortName: "22")])
+        ]
+        try repository.stageSyncedStops(agency2Updated, regionId: 1, syncID: toSyncID, syncedAt: Date(), agencyID: "2")
+
+        let copied = try repository.carryOverStagedStops(
+            regionId: 1,
+            fromSyncID: fromSyncID,
+            toSyncID: toSyncID,
+            agencyIDs: ["1"],
+            batchSize: 1
+        )
+        #expect(copied)
+
+        let syncState = RegionStopSyncState(regionId: 1, outcome: .complete, lastAttemptAt: Date(), lastSuccessAt: Date(), etag: nil, appVersion: "26.5", publishedSyncID: toSyncID)
+        try repository.saveSyncState(syncState)
+
+        let paged = repository.stops(regionId: 1, after: nil, limit: 20)
+        #expect(paged.stops.map(\.id) == ["1_a", "1_b", "2_added", "2_kept"])
+        #expect(paged.stops.first { $0.id == "1_a" }?.routes?.map(\.id) == ["1_r1"])
+
+        let toRouteIDs = try database.dbQueue.read {
+            try String.fetchAll($0, sql: "SELECT id FROM cachedRouteSync WHERE syncID = ? ORDER BY id", arguments: [toSyncID])
+        }
+        #expect(toRouteIDs == ["1_r1", "1_r2", "2_r_kept", "2_r_new"])
+
+        let carriedAgencyIDs = try database.dbQueue.read {
+            try String.fetchAll($0, sql: "SELECT agencyId FROM cachedStopSync WHERE syncID = ? AND id IN ('1_a', '1_b') ORDER BY id", arguments: [toSyncID])
+        }
+        #expect(carriedAgencyIDs == ["1", "1"])
+    }
+
     // MARK: - Multiple Stops
 
     @Test func `Save multiple stops all persisted`() {
