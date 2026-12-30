@@ -22,44 +22,50 @@ extension Notification.Name {
 public enum BookmarkControlOpenRequest {
     public static let stopIDUserInfoKey = "stopID"
     public static let regionIDUserInfoKey = "regionID"
+    public static let bookmarkIDUserInfoKey = "bookmarkID"
 
-    public static func post(_ bookmark: Bookmark, notificationCenter: NotificationCenter = .default) {
+    public static func post(_ bookmark: BookmarkSnapshot, notificationCenter: NotificationCenter = .default) {
         notificationCenter.post(name: .bookmarkControlOpenRequested, object: nil, userInfo: [
             stopIDUserInfoKey: bookmark.stopID,
-            regionIDUserInfoKey: bookmark.regionIdentifier
+            regionIDUserInfoKey: bookmark.regionIdentifier,
+            bookmarkIDUserInfoKey: bookmark.id.uuidString
         ])
+    }
+
+    public static func post(_ bookmark: Bookmark, notificationCenter: NotificationCenter = .default) {
+        post(bookmark.snapshot, notificationCenter: notificationCenter)
     }
 }
 
 /// Reads bookmarks and the current region from the app-group suite, for the
 /// Bookmark control's picker (in the extension) and its tap (in the app).
 public enum BookmarkControlStore {
-    public static func storedState() -> (bookmarks: [Bookmark], groups: [BookmarkGroup], region: Region?) {
+    public static func storedState() -> (bookmarks: [BookmarkSnapshot], groups: [BookmarkGroupSnapshot], region: Region?) {
         guard let suite = Bundle.main.appGroup, let defaults = UserDefaults(suiteName: suite) else {
             return ([], [], nil)
         }
         let store = UserDefaultsStore(userDefaults: defaults)
         let region = ResolvedRegionStore(userDefaults: defaults)
             .region(bundledRegionsFilePath: Bundle.main.path(forResource: "regions", ofType: "json"))
-        return (store.bookmarks, store.bookmarkGroups, region)
+        return (store.bookmarkSnapshots, store.bookmarkGroupSnapshots, region)
     }
 
-    private static func stored() -> (bookmarks: [Bookmark], regionIdentifier: Int?) {
+    private static func stored() -> (bookmarks: [BookmarkSnapshot], regionIdentifier: Int?) {
         let state = storedState()
         return (state.bookmarks, state.region?.regionIdentifier)
     }
 
-    public static func bookmarks() -> [Bookmark] {
+    public static func bookmarks() -> [BookmarkSnapshot] {
         let stored = stored()
         return BookmarkControlCatalog.bookmarks(from: stored.bookmarks, regionIdentifier: stored.regionIdentifier)
     }
 
-    public static func bookmarks(ids: [UUID]) -> [Bookmark] {
+    public static func bookmarks(ids: [UUID]) -> [BookmarkSnapshot] {
         let stored = stored()
         return BookmarkControlCatalog.bookmarks(for: ids, from: stored.bookmarks, regionIdentifier: stored.regionIdentifier)
     }
 
-    public static func bookmarks(matching string: String) -> [Bookmark] {
+    public static func bookmarks(matching string: String) -> [BookmarkSnapshot] {
         let stored = stored()
         return BookmarkControlCatalog.bookmarks(matching: string, from: stored.bookmarks, regionIdentifier: stored.regionIdentifier)
     }

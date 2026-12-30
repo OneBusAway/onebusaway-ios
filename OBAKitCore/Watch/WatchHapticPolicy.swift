@@ -14,6 +14,20 @@ public enum WatchHapticCue: Equatable, Sendable {
     case refreshSuccess
     case refreshFailure
     case arrivalThresholdReached
+    case alightingApproaching
+    case alightingArrived
+}
+
+/// Equatable trigger passed to SwiftUI's `.sensoryFeedback` modifier so consecutive
+/// cues of the same kind still fire cleanly.
+public struct WatchHapticTrigger: Equatable, Sendable {
+    public let generation: UInt64
+    public let cue: WatchHapticCue
+
+    public init(generation: UInt64, cue: WatchHapticCue) {
+        self.generation = generation
+        self.cue = cue
+    }
 }
 
 /// Reports completion of an individual refresh attempt using an incrementing

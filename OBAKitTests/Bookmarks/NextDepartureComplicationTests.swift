@@ -117,6 +117,45 @@ struct NextDepartureComplicationTests {
         #expect(state.departure == nil)
     }
 
+    @Test func `Missing bookmark group resolves to missingGroup state`() {
+        let state = NextDepartureComplication.resolve(
+            bookmarks: [BookmarkSnapshot](),
+            departuresByBookmark: [:],
+            isMissingGroup: true,
+            now: upcomingNow
+        )
+
+        #expect(state == .missingGroup)
+        #expect(state.bookmark == nil)
+        #expect(state.departure == nil)
+    }
+
+    @Test func `BookmarkSnapshot overload resolves upcoming departure`() throws {
+        let snapshot = BookmarkSnapshot(
+            name: "Commute",
+            regionIdentifier: 1,
+            stopID: "stop_1",
+            stopName: "4th Ave & Pike St",
+            isFavorite: true,
+            routeShortName: "550",
+            tripHeadsign: "Bellevue",
+            routeID: "route_550"
+        )
+        let soonest = try makeDeparture(inSeconds: 6 * 60, tripID: "trip_snapshot")
+
+        let state = NextDepartureComplication.resolve(
+            bookmarks: [snapshot],
+            departuresByBookmark: [snapshot.id: [soonest]],
+            now: upcomingNow
+        )
+
+        let resolved = try #require(state.departure)
+        #expect(resolved.departureDate == soonest.departureDate)
+        #expect(resolved.routeShortName == "550")
+        #expect(resolved.headsign == "Bellevue")
+        #expect(state.bookmark?.id == snapshot.id)
+    }
+
     @Test func `Missing departures entry resolves to unavailable state`() {
         let bookmark = makeBookmark()
         let state = NextDepartureComplication.resolve(

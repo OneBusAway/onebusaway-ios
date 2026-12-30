@@ -303,14 +303,15 @@ final class MapLocationPromptPresenter: NSObject {
     func mapIsAtANaturalStoppingPoint(
         stopSheetIsPresenting: Bool,
         semiModalPanel: FloatingPanelController?,
-        semiModalMapItemController: FloatingPanelController?
+        semiModalMapItemController: FloatingPanelController?,
+        applicationIsActive: Bool
     ) -> Bool {
         guard let host else { return false }
         return !stopSheetIsPresenting
             && semiModalPanel == nil
             && semiModalMapItemController == nil
             && host.view.window != nil
-            && UIApplication.shared.applicationState == .active
+            && applicationIsActive
     }
 
     // MARK: - Surveys

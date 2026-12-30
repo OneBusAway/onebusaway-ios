@@ -117,3 +117,33 @@
 
 /* App Intents: what Siri asks when the rider asks to search without saying for what. */
 "search_intent.criteria_prompt" = "¿Qué quiere buscar?";
+
+/* App Intents: property title for a bookmark's display name in Shortcuts filters. */
+"bookmark_entity.property.name" = "Nombre";
+
+/* App Intents: property title for a bookmark's route short name in Shortcuts filters. */
+"bookmark_entity.property.route_name" = "Ruta";
+
+/* App Intents: property title for a bookmark's stop name in Shortcuts filters. */
+"bookmark_entity.property.stop_name" = "Parada";
+
+/* App Intents: property title for whether a bookmark is marked as a favorite in Shortcuts filters. */
+"bookmark_entity.property.is_favorite" = "Favorito";
+
+/* App Intents: property title for a bookmark's transit region identifier in Shortcuts filters. */
+"bookmark_entity.property.region_identifier" = "Región";
+
+/* App Intents: description of the Find Bookmarks action in Shortcuts. */
+"bookmark_entity_query.find_description" = "Busca marcadores de viaje que coincidan con los filtros indicados.";
+
+/* App Intents: property title for a stop's display name in Shortcuts filters. */
+"stop_entity.property.name" = "Nombre";
+
+/* App Intents: property title for a stop's public code in Shortcuts filters. */
+"stop_entity.property.code" = "Código";
+
+/* App Intents: property title for a stop's transit region identifier in Shortcuts filters. */
+"stop_entity.property.region_identifier" = "Región";
+
+/* App Intents: description of the Find Stops action in Shortcuts. */
+"stop_entity_query.find_description" = "Busca paradas de transporte que coincidan con los filtros indicados.";

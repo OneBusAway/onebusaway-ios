@@ -83,6 +83,20 @@ public struct NextDepartureComplicationBookmark: Equatable, Sendable {
         )
     }
 
+    public init(snapshot: BookmarkSnapshot) {
+        self.init(
+            id: snapshot.id,
+            name: snapshot.name,
+            stopID: snapshot.stopID,
+            stopName: snapshot.stopName,
+            regionIdentifier: snapshot.regionIdentifier,
+            routeShortName: snapshot.routeShortName,
+            tripHeadsign: snapshot.tripHeadsign,
+            isTripBookmark: snapshot.isTripBookmark,
+            isFavorite: snapshot.isFavorite
+        )
+    }
+
     /// Concise title suitable for narrow complication fallback layouts.
     public var displayTitle: String {
         if isTripBookmark, let routeShortName {
@@ -189,6 +203,7 @@ public struct ComplicationDeparture: Equatable, Sendable {
 /// Exhaustive presentation state for a next-departure complication.
 public enum NextDepartureComplicationState: Equatable, Sendable {
     case noBookmarks
+    case missingGroup
     case unavailable(bookmark: NextDepartureComplicationBookmark)
     case noDepartures(bookmark: NextDepartureComplicationBookmark)
     case departure(ComplicationDeparture, bookmark: NextDepartureComplicationBookmark)
@@ -196,7 +211,7 @@ public enum NextDepartureComplicationState: Equatable, Sendable {
     /// The primary bookmark associated with this state, if any.
     public var bookmark: NextDepartureComplicationBookmark? {
         switch self {
-        case .noBookmarks:
+        case .noBookmarks, .missingGroup:
             return nil
         case .unavailable(let bookmark),
              .noDepartures(let bookmark),
@@ -223,8 +238,13 @@ public enum NextDepartureComplication {
         bookmarks: [NextDepartureComplicationBookmark],
         departuresByBookmark: [UUID: [ArrivalDeparture]],
         scheduledDeparturesByBookmark: [UUID: [ScheduledDeparture]] = [:],
+        isMissingGroup: Bool = false,
         now: Date
     ) -> NextDepartureComplicationState {
+        if isMissingGroup {
+            return .missingGroup
+        }
+
         guard let bookmark = bookmarks.first else {
             return .noBookmarks
         }
@@ -253,17 +273,36 @@ public enum NextDepartureComplication {
         return .noDepartures(bookmark: bookmark)
     }
 
+    /// Convenience overload for `BookmarkSnapshot` entries used by widget timelines.
+    public static func resolve(
+        bookmarks: [BookmarkSnapshot],
+        departuresByBookmark: [UUID: [ArrivalDeparture]],
+        scheduledDeparturesByBookmark: [UUID: [ScheduledDeparture]] = [:],
+        isMissingGroup: Bool = false,
+        now: Date
+    ) -> NextDepartureComplicationState {
+        resolve(
+            bookmarks: bookmarks.map(NextDepartureComplicationBookmark.init(snapshot:)),
+            departuresByBookmark: departuresByBookmark,
+            scheduledDeparturesByBookmark: scheduledDeparturesByBookmark,
+            isMissingGroup: isMissingGroup,
+            now: now
+        )
+    }
+
     /// Convenience overload for iOS `Bookmark` entries.
     public static func resolve(
         bookmarks: [Bookmark],
         departuresByBookmark: [UUID: [ArrivalDeparture]],
         scheduledDeparturesByBookmark: [UUID: [ScheduledDeparture]] = [:],
+        isMissingGroup: Bool = false,
         now: Date
     ) -> NextDepartureComplicationState {
         resolve(
             bookmarks: bookmarks.map(NextDepartureComplicationBookmark.init(bookmark:)),
             departuresByBookmark: departuresByBookmark,
             scheduledDeparturesByBookmark: scheduledDeparturesByBookmark,
+            isMissingGroup: isMissingGroup,
             now: now
         )
     }

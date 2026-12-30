@@ -90,10 +90,10 @@ struct ControlBookmarkEntity: AppEntity {
     let name: String
     let stopName: String
 
-    init(_ bookmark: Bookmark) {
+    init(_ bookmark: BookmarkSnapshot) {
         id = bookmark.id
         name = bookmark.name
-        stopName = bookmark.stop.name
+        stopName = bookmark.stopName
     }
 
     var displayRepresentation: DisplayRepresentation {

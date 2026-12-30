@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "開啟";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "全部";
+"agency_alerts_controller.timing.current" = "目前";
+"agency_alerts_controller.timing.upcoming" = "即將生效";
+"agency_alerts_controller.timing.empty_current" = "沒有目前的提醒";
+"agency_alerts_controller.timing.empty_upcoming" = "沒有即將生效的提醒";
+"agency_alerts_controller.timing.label" = "提醒時段";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "警示";
 
@@ -749,6 +757,9 @@
 /* Error shown on the Nearby Stops screen when no API service is configured (e.g. no region selected). */
 "nearby_stops_controller.no_api_service_error" = "沒有可用的大眾運輸資料服務。請在「設定」中選擇區域。";
 
+/* Offline label for Nearby Stops loaded from the device cache */
+"nearby_stops_controller.showing_saved_stops" = "正在顯示已儲存的站點";
+
 /* The title of the Nearby Stops controller. */
 "nearby_stops_controller.title" = "附近站牌";
 
@@ -1055,6 +1066,9 @@
 /* Default direction label when no headsign is available */
 "schedule_view.direction_number_fmt" = "方向 %d";
 
+/* Notice above a timetable when the server reports its static transit feed has expired */
+"schedule.expired_data" = "此地區的時刻表資料已過期。";
+
 /* Error message shown when the schedule-for-route API endpoint is not available on the server. */
 "schedule_view.feature_not_supported" = "此區域無法使用時刻表功能。營運機構的伺服器不支援此功能。";
 
@@ -1066,6 +1080,9 @@
 
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "此方向找不到站牌";
+
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "此方向沒有排定的班次";
 
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "往：%@";
@@ -1588,6 +1605,9 @@
 /* Accessibility label for schedule type picker */
 "stop_schedule_view.accessibility.choose_schedule_type" = "選擇顯示站牌時刻表或完整路線時刻表";
 
+/* Formatted arrival time shown in the stop schedule for arrival-only trips where boarding is not available. %@ is the formatted time, e.g. 'Arrives 8:15 AM'. */
+"stop_schedule_view.arrives_at_fmt" = "%@ 抵達";
+
 /* Label for date picker in schedule view */
 "stop_schedule_view.date" = "日期";
 
@@ -1602,6 +1622,9 @@
 
 /* Label for route picker in schedule view */
 "stop_schedule_view.route" = "路線";
+
+/* Notice when a stop timetable is read from the device because the server could not be reached */
+"stop_schedule_view.saved_timetable" = "正在顯示已儲存的時刻表";
 
 /* Title for the stop schedule toggle */
 "stop_schedule_view.stop_schedule" = "站牌時刻表";
@@ -2156,6 +2179,9 @@
 /* Status of a service with no upcoming service day */
 "on_demand.status.closed" = "暫停服務";
 
+/* Status of an upcoming service day whose advance booking deadline has passed */
+"on_demand.window_closed" = "預約已截止";
+
 /* Tag for a service booked the same day */
 "on_demand.tag.same_day" = "當日預約";
 
@@ -2526,3 +2552,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "華氏（°F）";
+
+"settings_controller.backup_section.export" = "匯出備份封存檔";
+"settings_controller.backup_section.import" = "匯入備份封存檔";
+"settings_controller.backup_section.import_success" = "已還原備份。";

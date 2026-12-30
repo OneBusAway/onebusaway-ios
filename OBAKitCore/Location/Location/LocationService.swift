@@ -91,8 +91,8 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     }
 
     deinit {
-        for continuation in locationStreamContinuations.values {
-            continuation.finish()
+        for subscriber in locationStreamContinuations.values {
+            subscriber.continuation.finish()
         }
     }
 
@@ -387,6 +387,18 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// Whether continuous location updates are actively running on the underlying manager.
     private(set) var isUpdatingLocation: Bool = false
 
+    /// Controls whether Core Location continues delivering updates when the app is in the background.
+    public var allowsBackgroundLocationUpdates: Bool {
+        get { locationManager.allowsBackgroundLocationUpdates }
+        set { locationManager.allowsBackgroundLocationUpdates = newValue }
+    }
+
+    /// The accuracy the location manager attempts to achieve during continuous or single-fix updates.
+    public var desiredAccuracy: CLLocationAccuracy {
+        get { locationManager.desiredAccuracy }
+        set { locationManager.desiredAccuracy = newValue }
+    }
+
     /// Whether continuous location updates were initiated by an active stream subscriber.
     private var streamStartedLocationUpdates: Bool = false
 
@@ -435,17 +447,29 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     // MARK: - Async Location Stream
 
+    private struct LocationStreamSubscriber {
+        let continuation: AsyncStream<CLLocation>.Continuation
+        let bypassesAccuracyPruning: Bool
+    }
+
     /// Active continuation entries for location streams, keyed by unique subscription ID.
-    private var locationStreamContinuations: [UUID: AsyncStream<CLLocation>.Continuation] = [:]
+    private var locationStreamContinuations: [UUID: LocationStreamSubscriber] = [:]
 
     /// Count of active location stream subscriptions.
     var locationStreamSubscriberCount: Int {
         locationStreamContinuations.count
     }
 
-    func addLocationStreamSubscriber(id: UUID, continuation: AsyncStream<CLLocation>.Continuation) {
+    func addLocationStreamSubscriber(
+        id: UUID,
+        continuation: AsyncStream<CLLocation>.Continuation,
+        bypassesAccuracyPruning: Bool = false
+    ) {
         let wasEmpty = locationStreamContinuations.isEmpty
-        locationStreamContinuations[id] = continuation
+        locationStreamContinuations[id] = LocationStreamSubscriber(
+            continuation: continuation,
+            bypassesAccuracyPruning: bypassesAccuracyPruning
+        )
         if wasEmpty {
             if !isUpdatingLocation {
                 streamStartedLocationUpdates = true
@@ -460,16 +484,22 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     }
 
     private func notifyStreamSubscribers(_ location: CLLocation) {
-        for continuation in locationStreamContinuations.values {
-            continuation.yield(location)
+        for subscriber in locationStreamContinuations.values {
+            subscriber.continuation.yield(location)
+        }
+    }
+
+    private func notifyAccuracyPruningBypassSubscribers(_ location: CLLocation) {
+        for subscriber in locationStreamContinuations.values where subscriber.bypassesAccuracyPruning {
+            subscriber.continuation.yield(location)
         }
     }
 
     private func finishLocationStreamSubscribers() {
-        let continuations = Array(locationStreamContinuations.values)
+        let subscribers = Array(locationStreamContinuations.values)
         locationStreamContinuations.removeAll()
-        for continuation in continuations {
-            continuation.finish()
+        for subscriber in subscribers {
+            subscriber.continuation.finish()
         }
         stopStreamUpdatesIfNoSubscribers()
     }
@@ -479,6 +509,11 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// Callers suspended in `requestLocation(desiredAccuracy:)`. All resolve on
     /// the next `didUpdateLocations` / `didFailWithError`, whichever comes first.
     private var pendingOneShotEntries: [(id: UUID, continuation: CheckedContinuation<CLLocation, Error>)] = []
+
+    /// Tracks the previous `desiredAccuracy` when a one-shot request temporarily
+    /// tightened accuracy so it is restored once the request finishes, fails, or cancels.
+    private var savedOneShotDesiredAccuracy: CLLocationAccuracy?
+    private var oneShotAppliedDesiredAccuracy: CLLocationAccuracy?
 
     /// Internal read access so tests can wait until every caller is suspended.
     var pendingOneShotRequests: [CheckedContinuation<CLLocation, Error>] {
@@ -494,6 +529,12 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// callers share one manager request. A stop while a request is pending
     /// (revocation, Location Services turned off, or `stopUpdatingLocation()`)
     /// fails the waiters with ``LocationServiceError/notAuthorized``.
+    ///
+    /// While continuous updates are running, a coarser one-shot request never
+    /// lowers `desiredAccuracy` (so background/alighting monitoring stays at high
+    /// accuracy), and a tighter one-shot request restores the previous
+    /// `desiredAccuracy` when it resolves, fails, or cancels. When continuous
+    /// updates are not running, `desiredAccuracy` is left at the requested value.
     ///
     /// - throws: ``LocationServiceError/notAuthorized`` when the app may not use
     ///   location, `CancellationError` when the calling task is cancelled before
@@ -513,7 +554,18 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
                 }
                 pendingOneShotEntries.append((id: requestID, continuation: continuation))
                 if pendingOneShotEntries.count == 1 {
-                    locationManager.desiredAccuracy = desiredAccuracy
+                    if isUpdatingLocation {
+                        let currentAccuracy = locationManager.desiredAccuracy
+                        if desiredAccuracy < currentAccuracy {
+                            savedOneShotDesiredAccuracy = currentAccuracy
+                            oneShotAppliedDesiredAccuracy = desiredAccuracy
+                            locationManager.desiredAccuracy = desiredAccuracy
+                        }
+                    } else {
+                        savedOneShotDesiredAccuracy = nil
+                        oneShotAppliedDesiredAccuracy = nil
+                        locationManager.desiredAccuracy = desiredAccuracy
+                    }
                     locationManager.requestLocation()
                 }
             }
@@ -524,9 +576,25 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         }
     }
 
+    private func restoreOneShotDesiredAccuracyIfNeeded() {
+        defer {
+            savedOneShotDesiredAccuracy = nil
+            oneShotAppliedDesiredAccuracy = nil
+        }
+        guard let saved = savedOneShotDesiredAccuracy,
+              let applied = oneShotAppliedDesiredAccuracy,
+              locationManager.desiredAccuracy == applied else {
+            return
+        }
+        locationManager.desiredAccuracy = saved
+    }
+
     private func cancelOneShotRequest(id: UUID) {
         guard let index = pendingOneShotEntries.firstIndex(where: { $0.id == id }) else { return }
         let entry = pendingOneShotEntries.remove(at: index)
+        if pendingOneShotEntries.isEmpty {
+            restoreOneShotDesiredAccuracyIfNeeded()
+        }
         entry.continuation.resume(throwing: CancellationError())
         stopStreamUpdatesIfNoSubscribers()
     }
@@ -534,6 +602,7 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     private func resolveOneShotRequests(with location: CLLocation) {
         let waiters = pendingOneShotEntries
         pendingOneShotEntries.removeAll()
+        restoreOneShotDesiredAccuracyIfNeeded()
         for waiter in waiters {
             waiter.continuation.resume(returning: location)
         }
@@ -543,6 +612,7 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     private func failOneShotRequests(with error: Error) {
         let waiters = pendingOneShotEntries
         pendingOneShotEntries.removeAll()
+        restoreOneShotDesiredAccuracyIfNeeded()
         for waiter in waiters {
             waiter.continuation.resume(throwing: error)
         }
@@ -755,6 +825,7 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
            currentLocation.horizontalAccuracy >= 0,
            currentLocation.horizontalAccuracy < newLocation.horizontalAccuracy {
             Logger.info("Pruning location reading with low accuracy.")
+            notifyAccuracyPruningBypassSubscribers(newLocation)
             return
         }
 

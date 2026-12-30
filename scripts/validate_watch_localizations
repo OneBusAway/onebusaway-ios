@@ -6,43 +6,29 @@ Validates watch localization completeness, format specifiers, and translation in
 against intentional fallback allowlist before review / in CI.
 """
 
+import argparse
 import json
-import re
 import sys
 import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lib.strings_parser import configure_utf8_stdio, parse_strings_file  # noqa: E402
+from lib.stringsdict_validator import extract_specifiers, validate_stringsdict_tables  # noqa: E402
 
-
-SPECIFIER_REGEX = re.compile(r"%(?:\d+\$)?[@dfs]|%%")
 
 LOCALES = ["ar", "en", "es", "fil", "fr", "it", "ko", "pl", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"]
 TABLES = [
     ("OBAKitWatch/Strings", "Localizable"),
     ("Apps/Shared/HealthKit/Sources", "HealthKit"),
 ]
+STRINGSDICT_TABLES = [
+    ("OBAKitWatch/Strings", "Localizable"),
+]
 
 
-# Parser lives in scripts/lib/strings_parser.py so app and watch validators share
-# the same plutil + pure-Python fallback implementation.
-
-
-def extract_specifiers(value: str) -> list:
-    specifiers = []
-    implicit_index = 1
-    for match in SPECIFIER_REGEX.finditer(value):
-        token = match.group(0)
-        if token == "%%":
-            specifiers.append("%%")
-        elif "$" in token:
-            specifiers.append(token)
-        else:
-            arg_type = token[1:]
-            specifiers.append(f"%{implicit_index}${arg_type}")
-            implicit_index += 1
-    return sorted(specifiers)
+# Parsers and CLDR plural validation live in scripts/lib/strings_parser.py and
+# scripts/lib/stringsdict_validator.py so app and watch validators share them.
 
 
 def load_allowlist(repo_root: Path) -> dict:
@@ -131,7 +117,11 @@ def validate_allowlist(allowlist: dict, all_en_keys: set, failures: list):
 
 def main():
     configure_utf8_stdio()
-    repo_root = Path(__file__).resolve().parent.parent
+    parser = argparse.ArgumentParser(description="Validate watch localization completeness and CLDR plural rules.")
+    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parent.parent, help="Root directory of the repository")
+    args = parser.parse_args()
+
+    repo_root = args.repo_root
     allowlist = load_allowlist(repo_root)
 
     failures = []
@@ -208,13 +198,16 @@ def main():
         if not isinstance(desc, str) or not desc.strip():
             failures.append(f"File: {info_rel}, Locale: {locale}, Key: 'NSLocationWhenInUseUsageDescription': Missing or empty location purpose string")
 
+    # 5. Stringsdict pluralization checks
+    total_checks += validate_stringsdict_tables(repo_root, STRINGSDICT_TABLES, LOCALES, failures)
+
     if failures:
         print(f"\n[FAIL] Localization validation failed with {len(failures)} error(s):")
         for failure in failures:
             print(f"  • {failure}")
         sys.exit(1)
     else:
-        print(f"\n[PASS] All watch localization tables validated successfully ({total_checks} key checks across {len(LOCALES)} locales).")
+        print(f"\n[PASS] All watch localization tables and stringsdict plural rules validated successfully ({total_checks} checks across {len(LOCALES)} locales).")
         sys.exit(0)
 
 

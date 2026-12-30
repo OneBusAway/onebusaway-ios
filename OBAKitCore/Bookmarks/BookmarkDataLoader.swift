@@ -39,6 +39,11 @@ public class BookmarkDataLoader: NSObject {
     /// as stale and skip the count decrement.
     @MainActor private var currentBatchID: UInt64 = 0
 
+    /// The current batch's fetches. Cancelled when the batch is retired, so the
+    /// saved stops still waiting their turn never load for results that would
+    /// be thrown away.
+    @MainActor private var batchTask: Task<Void, Never>?
+
     /// `true` while any per-bookmark fetch in the current batch is in flight.
     /// Drives spinner UI in consumers.
     @MainActor public private(set) var isLoading: Bool = false
@@ -156,6 +161,10 @@ public class BookmarkDataLoader: NSObject {
     /// paying for the whole set.
     private let bookmarkProvider: (() -> [Bookmark])?
 
+    /// When set, supplies immutable bookmark snapshots directly without reading
+    /// mutable `Bookmark` objects.
+    private let snapshotProvider: (() -> [BookmarkSnapshot])?
+
     /// When `false`, `startRefreshTimer()` is a no-op, so the loader fetches
     /// only when explicitly asked. Callers that display a handful of bookmarks
     /// outside a dedicated screen don't want a background 30-second cycle.
@@ -171,6 +180,22 @@ public class BookmarkDataLoader: NSObject {
         self.application = application
         self.delegate = delegate
         self.bookmarkProvider = bookmarkProvider
+        self.snapshotProvider = nil
+        self.autoRefreshes = autoRefreshes
+        self.savedArrivals = savedArrivals
+    }
+
+    public init(
+        application: CoreApplication,
+        delegate: BookmarkDataDelegate,
+        snapshotProvider: @escaping () -> [BookmarkSnapshot],
+        autoRefreshes: Bool = true,
+        savedArrivals: SavedArrivalsStore? = nil
+    ) {
+        self.application = application
+        self.delegate = delegate
+        self.bookmarkProvider = nil
+        self.snapshotProvider = snapshotProvider
         self.autoRefreshes = autoRefreshes
         self.savedArrivals = savedArrivals
     }
@@ -210,6 +235,8 @@ public class BookmarkDataLoader: NSObject {
         // owner released us, or suspended loadDataAndWait() callers would leak.
         Task { @MainActor in
             self.currentBatchID &+= 1
+            self.batchTask?.cancel()
+            self.batchTask = nil
             // Retired fetches will never call taskFinished, so close out the
             // batch here — otherwise `isLoading` stays true forever and anyone
             // awaiting the batch boundary (e.g. pull-to-refresh) hangs.
@@ -224,7 +251,7 @@ public class BookmarkDataLoader: NSObject {
 
     public func loadData() {
         timer?.invalidate()  // retire the timer inline; no separate main-actor hop needed
-        let bookmarks = eligibleBookmarks()
+        let bookmarks = eligibleBookmarkSnapshots()
         // Retiring the old batch (ID advance) and starting the new one happen in a single
         // main-actor Task, so there's no FIFO dependency between two independent Tasks.
         Task { @MainActor in
@@ -239,7 +266,7 @@ public class BookmarkDataLoader: NSObject {
     /// of a previously in-flight batch.
     public func loadDataAndWait() async {
         timer?.invalidate()
-        let bookmarks = eligibleBookmarks()
+        let bookmarks = eligibleBookmarkSnapshots()
         // Start the batch on a deferred `Task`, matching `loadData()` and
         // `cancelUpdates()`. The class is `@MainActor`, so nothing needs the
         // hop for isolation; it's for *ordering*. If `loadData()` or
@@ -266,18 +293,24 @@ public class BookmarkDataLoader: NSObject {
         }
     }
 
-    private func eligibleBookmarks() -> [Bookmark] {
+    private func eligibleBookmarkSnapshots() -> [BookmarkSnapshot] {
+        if let snapshotProvider {
+            return snapshotProvider()
+        }
         if let bookmarkProvider {
-            return bookmarkProvider()
+            return bookmarkProvider().map(BookmarkSnapshot.init)
         }
-        return application.userDataStore.bookmarks.filter {
-            $0.regionIdentifier == application.regionsService.currentRegion?.id
-        }
+        let currentRegionID = application.regionsService.currentRegion?.id
+        return application.userDataStore.bookmarks
+            .filter { $0.regionIdentifier == currentRegionID }
+            .map(BookmarkSnapshot.init)
     }
 
-    @MainActor private func startBatch(bookmarks: [Bookmark], continuation: CheckedContinuation<Bool, Never>?) {
+    @MainActor private func startBatch(bookmarks: [BookmarkSnapshot], continuation: CheckedContinuation<Bool, Never>?) {
         currentBatchID &+= 1
         let batchID = currentBatchID
+        batchTask?.cancel()
+        batchTask = nil
         drainPendingContinuations(completed: false)
         beginBatch(count: bookmarks.count)
         if let continuation {
@@ -320,7 +353,7 @@ public class BookmarkDataLoader: NSObject {
         let tripStops = requests.filter { tripBookmarkStopsSnapshot.contains($0.stopID) }
         let savedStops = requests.filter { !tripBookmarkStopsSnapshot.contains($0.stopID) }
         let arrivalsLoader = BookmarkArrivalsLoader(savedArrivals: savedArrivals, agencyTimeZoneProvider: .shared)
-        Task(priority: .userInitiated) {
+        batchTask = Task(priority: .userInitiated) {
             let results = BookmarkDataLoader.arrivals(atOnce: tripStops, inTurn: savedStops, limit: BookmarkDataLoader.savedStopLoadLimit, loader: arrivalsLoader, apiService: apiService)
             for await (stopID, result) in results {
                 // The loader only ever reports stops it was asked about, so a
@@ -385,7 +418,8 @@ public class BookmarkDataLoader: NSObject {
                 }
                 for await heldTurn in group where heldTurn {
                     guard let request = waiting.popFirst() else { continue }
-                    group.addTask { await relay([request]); return true }
+                    // Once cancelled, the stops still waiting are skipped.
+                    _ = group.addTaskUnlessCancelled { await relay([request]); return true }
                 }
             }
             continuation.finish()
@@ -708,7 +742,7 @@ struct BookmarkDestination: Sendable {
     let tripKey: TripBookmarkKey
     let stopID: StopID
 
-    init?(bookmark: Bookmark) {
+    init?(bookmark: BookmarkSnapshot) {
         guard
             bookmark.hasDestination,
             let tripKey = TripBookmarkKey(bookmark: bookmark),
@@ -718,5 +752,9 @@ struct BookmarkDestination: Sendable {
         }
         self.tripKey = tripKey
         self.stopID = stopID
+    }
+
+    init?(bookmark: Bookmark) {
+        self.init(bookmark: bookmark.snapshot)
     }
 }

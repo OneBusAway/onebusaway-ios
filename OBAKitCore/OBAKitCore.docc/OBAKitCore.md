@@ -13,6 +13,11 @@ Use OBAKitCore when you want to:
 
 ## Topics
 
+### Architecture
+
+- <doc:ModuleBoundaries>
+- <doc:ConcurrencyAndTesting>
+
 ### Orchestration
 
 - ``CoreApplication``
@@ -70,3 +75,10 @@ Use OBAKitCore when you want to:
 - ``DepartureTimeBadge``
 - ``EmptyDataSetView``
 - ``ImageBadgeRenderer``
+
+### Apple Watch
+
+- ``WatchBookmarksModel``
+- ``WatchBookmarkSection``
+- ``WatchBookmarkArrival``
+- ``StopArrivalsModel``

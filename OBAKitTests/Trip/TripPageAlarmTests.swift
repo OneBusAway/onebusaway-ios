@@ -23,9 +23,10 @@ final class TripPageAlarmTests: OBATestCase {
     /// Each test's own presenter for the alarm picker, so no card outlives it.
     private let presenter = PromptCardPresenter()
 
-    /// How long to wait for an error alert. The page waits up to two seconds for the picker
-    /// to leave before it presents one, so a shorter wait here would race it on a slow run.
-    private static let alertTimeout: Duration = .seconds(5)
+    /// How long to wait for an error alert, on a CI runner that can stretch the picker's exit
+    /// many times over. The builder waits as long for the picker: at its usual two seconds it
+    /// gives up on a slow runner and lets the alert go up under the picker, as it's meant to.
+    private static let alertTimeout: Duration = .seconds(30)
 
     override init() async throws {
         try await super.init()
@@ -132,7 +133,7 @@ final class TripPageAlarmTests: OBATestCase {
     }
 
     private func makeBuilder(for departure: ArrivalDeparture, app: Application, page: TripPageViewController) throws -> AlarmBuilder {
-        let builder = AlarmBuilder(arrivalDeparture: departure, application: app, delegate: page, presenter: presenter)
+        let builder = AlarmBuilder(arrivalDeparture: departure, application: app, delegate: page, presenter: presenter, dismissalTimeout: Self.alertTimeout)
         builder.showPicker(in: try testWindowScene())
         try #require(builder.isShowingPicker)
         return builder

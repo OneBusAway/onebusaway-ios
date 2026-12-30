@@ -32,6 +32,7 @@ struct NextDepartureComplicationView: View {
             bookmarks: entry.bookmarks,
             departuresByBookmark: entry.departures,
             scheduledDeparturesByBookmark: entry.scheduledDepartures,
+            isMissingGroup: entry.isMissingGroup,
             now: entry.date
         )
     }
@@ -43,7 +44,11 @@ struct NextDepartureComplicationView: View {
 
     private var deepLinkURL: URL? {
         guard let bookmark = state.bookmark else { return nil }
-        return BookmarkEntry.deepLinkURL(stopID: bookmark.stopID, regionIdentifier: bookmark.regionIdentifier)
+        return BookmarkEntry.deepLinkURL(
+            stopID: bookmark.stopID,
+            regionIdentifier: bookmark.regionIdentifier,
+            bookmarkID: bookmark.id
+        )
     }
 
     @ViewBuilder
@@ -96,6 +101,14 @@ struct NextDepartureComplicationView: View {
                     accessibilityText: WidgetStrings.complicationNoBookmarks
                 )
                 .widgetAccentable()
+
+            case .missingGroup:
+                ComplicationCircularFallbackContent(
+                    routeShortName: nil,
+                    systemImage: "bookmark",
+                    accessibilityText: entry.emptyStateMessage
+                )
+                .widgetAccentable()
             }
         }
     }
@@ -136,6 +149,14 @@ struct NextDepartureComplicationView: View {
                     systemImage: "bookmark"
                 )
                 .widgetAccentable()
+
+            case .missingGroup:
+                ComplicationRectangularFallbackContent(
+                    title: WidgetStrings.nextDepartureGalleryDisplayName,
+                    subtitle: entry.emptyStateMessage,
+                    systemImage: "bookmark"
+                )
+                .widgetAccentable()
             }
         }
     }
@@ -167,6 +188,9 @@ struct NextDepartureComplicationView: View {
 
             case .noBookmarks:
                 Text(verbatim: WidgetStrings.complicationNoBookmarks)
+
+            case .missingGroup:
+                Text(verbatim: entry.emptyStateMessage)
             }
         }
     }

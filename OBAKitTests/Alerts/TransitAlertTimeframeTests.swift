@@ -173,6 +173,23 @@ struct TransitAlertTimeframeTests {
 
     // MARK: - Time zone
 
+    @Test func `An alert across the repeated hour shows both offsets`() throws {
+        let start = Date(timeIntervalSince1970: 1_793_520_900) // Nov 1, 2026, 1:15 AM PDT
+        let end = start.addingTimeInterval(3600)             // Nov 1, 2026, 1:15 AM PST
+        let hour = try period(start, end)
+        let line = try #require(lines([hour], now: start.addingTimeInterval(-3600)).first)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.timeZone = pacific
+        formatter.setLocalizedDateFormatFromTemplate("MMMEdjmmO")
+
+        let first = plain(formatter.string(from: start))
+        let last = plain(formatter.string(from: end))
+        #expect(first != last)
+        #expect(line.hasPrefix(first))
+        #expect(line.hasSuffix(last))
+    }
+
     @Test func `Times are in the region's zone, not the phone's`() throws {
         let christmas = [try period(christmasStart, nil)]
 
@@ -300,5 +317,29 @@ struct TransitAlertTimeframeTests {
         ])
 
         #expect(alert.informedRouteIDs == ["40_TLINE", "40_100479", "40_2LINE"])
+    }
+
+    @Test func `Duplicate active periods emit a single detail line while distinct periods stay separate`() throws {
+        let futurePeriod = try period(christmasStart, christmasEnd)
+        let laterStart = christmasStart.addingTimeInterval(7 * 24 * 3_600)
+        let laterEnd = christmasEnd.addingTimeInterval(7 * 24 * 3_600)
+        let laterPeriod = try period(laterStart, laterEnd)
+
+        let deduplicated = lines([futurePeriod, futurePeriod], now: tuesday)
+        #expect(deduplicated.count == 1)
+        #expect(deduplicated == lines([futurePeriod], now: tuesday))
+
+        let mixed = lines([laterPeriod, futurePeriod, futurePeriod, laterPeriod], now: tuesday)
+        #expect(mixed.count == 2)
+        #expect(mixed == lines([futurePeriod, laterPeriod], now: tuesday))
+
+        let alert = try agencyAlert(
+            periods: [
+                timeRange(start: 1_798_110_000, end: 1_798_282_800),
+                timeRange(start: 1_798_110_000, end: 1_798_282_800)
+            ],
+            entities: [entity(agencyID: "40")]
+        )
+        #expect(lines(alert.activePeriods, now: tuesday) == lines([futurePeriod], now: tuesday))
     }
 }

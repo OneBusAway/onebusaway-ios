@@ -264,4 +264,32 @@ final class OnDemandPickerTests: OBATestCase {
         let resolver = OnDemandLocalityResolver { _ in "Boyne City" }
         #expect(await resolver.locality(for: probe) == "Boyne City")
     }
+
+    @Test func `Row accessibility hint matches the probe source`() throws {
+        let dialARide = try charlevoix().first { $0.id == "CC_CC1" }!
+        let insideMatch = match(dialARide, reason: .areaContainsPoint, distance: 0)
+        let outsideMatch = match(dialARide, reason: .areaNearby, distance: 500)
+
+        struct HintCase {
+            let source: ProbeSource
+            let match: OnDemandServiceMatch
+            let expectedHint: String
+        }
+
+        let cases: [HintCase] = [
+            HintCase(source: .rider, match: insideMatch, expectedHint: Strings.onDemandDetailLocationInside),
+            HintCase(source: .rider, match: outsideMatch, expectedHint: Strings.onDemandDetailLocationOutside),
+            HintCase(source: .mapCenter, match: insideMatch, expectedHint: Strings.onDemandDetailCenterInside),
+            HintCase(source: .mapCenter, match: outsideMatch, expectedHint: Strings.onDemandDetailCenterOutside),
+            HintCase(source: .point(label: nil), match: insideMatch, expectedHint: Strings.onDemandDetailPointInside),
+            HintCase(source: .point(label: nil), match: outsideMatch, expectedHint: Strings.onDemandDetailPointOutside)
+        ]
+
+        for testCase in cases {
+            let pickerModel = try model([testCase.match], scope: .nearby, source: testCase.source)
+            let view = OnDemandPickerView(model: pickerModel, onHighlight: { _ in }, onSelect: { _, _ in }, onClose: {})
+            let row = try #require(pickerModel.rows.first)
+            #expect(view.locationHint(for: row) == testCase.expectedHint, "source=\(testCase.source) isInside=\(testCase.match.isInside)")
+        }
+    }
 }

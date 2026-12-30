@@ -29,7 +29,13 @@ To create your own white label app (let's call it "MyApp"):
 
 ### 1. Create Project Directory
 
-First, duplicate the `Apps/OneBusAway` directory and rename it as you see fit. In this case, we'll make a copy at `Apps/MyApp`. For example, one of our current White Label apps is called "KiedyBus".
+Use the onboarding CLI to scaffold `Apps/MyApp` with valid `project.yml`, `AppDelegate.swift`, `PrivacyInfo.xcprivacy`, `Assets.xcassets`, and `regions.json` (pass `--with-watch` to include `watch.yml`):
+
+```bash
+scripts/new_whitelabel_app MyApp --bundle-id org.myagency --regions-url https://regions.myagency.org
+```
+
+Or duplicate an existing app directory (`Apps/KiedyBus` or `Apps/OneBusAway`) and rename it to `Apps/MyApp`.
 
 ### 2. Update Files
 

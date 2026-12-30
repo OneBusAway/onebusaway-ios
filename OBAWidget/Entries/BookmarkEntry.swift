@@ -17,7 +17,7 @@ struct BookmarkEntry: TimelineEntry {
     let date: Date
 
     /// bookmarks associated with this `BookmarkEntry`.
-    let bookmarks: [Bookmark]
+    let bookmarks: [BookmarkSnapshot]
 
     /// Departures strictly after `date`, keyed by `Bookmark.id`. A bookmark that
     /// is **absent** has no data (its fetch failed, or there is no region); one
@@ -52,7 +52,7 @@ struct BookmarkEntry: TimelineEntry {
 
     init(
         date: Date,
-        bookmarks: [Bookmark],
+        bookmarks: [BookmarkSnapshot],
         departures: [UUID: [ArrivalDeparture]] = [:],
         fetchedAt: Date? = nil,
         scheduledDepartures: [UUID: [ScheduledDeparture]] = [:],
@@ -119,9 +119,9 @@ struct BookmarkEntry: TimelineEntry {
     }
 
     /// Deep-link URL that opens the bookmark's stop in the host app.
-    static func deepLinkURL(stopID: StopID, regionIdentifier: Int) -> URL {
+    static func deepLinkURL(stopID: StopID, regionIdentifier: Int, bookmarkID: UUID? = nil) -> URL {
         let router = URLSchemeRouter(scheme: Bundle.main.extensionURLScheme!)
-        return router.encodeViewStop(stopID: stopID, regionID: regionIdentifier)
+        return router.encodeViewStop(stopID: stopID, regionID: regionIdentifier, bookmarkID: bookmarkID)
     }
 
     /// Returns a formatted string representing the last updated time.

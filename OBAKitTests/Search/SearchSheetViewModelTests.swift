@@ -792,6 +792,56 @@ final class SearchSheetViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Voice search under stops scope strips spoken stop cues`() {
+        let (viewModel, _, _, _) = makeViewModel(dataLoader: MockDataLoader(testName: name))
+        viewModel.scope = .stops
+
+        let stop = viewModel.voiceSearchRequest(from: "Stop 75403")
+        #expect(stop.searchType == .stopNumber)
+        #expect(stop.query == "75403")
+
+        let busStop = viewModel.voiceSearchRequest(from: "Bus stop 1020")
+        #expect(busStop.searchType == .stopNumber)
+        #expect(busStop.query == "1020")
+
+        let findStop = viewModel.voiceSearchRequest(from: "Find stop 1020")
+        #expect(findStop.searchType == .stopNumber)
+        #expect(findStop.query == "1020")
+    }
+
+    @Test @MainActor
+    func `Voice search under routes scope ignores non-route cues`() {
+        let (viewModel, _, _, _) = makeViewModel(dataLoader: MockDataLoader(testName: name))
+        viewModel.scope = .routes
+
+        let route = viewModel.voiceSearchRequest(from: "Route 44")
+        #expect(route.searchType == .route)
+        #expect(route.query == "44")
+
+        let vehicle = viewModel.voiceSearchRequest(from: "Vehicle 4351")
+        #expect(vehicle.searchType == .route)
+        #expect(vehicle.query == "Vehicle 4351")
+
+        let stop = viewModel.voiceSearchRequest(from: "Stop 44")
+        #expect(stop.searchType == .route)
+        #expect(stop.query == "Stop 44")
+    }
+
+    @Test @MainActor
+    func `Voice search under places scope preserves spoken cues`() {
+        let (viewModel, _, _, _) = makeViewModel(dataLoader: MockDataLoader(testName: name))
+        viewModel.scope = .places
+
+        let diner = viewModel.voiceSearchRequest(from: "Route 66 Diner")
+        #expect(diner.searchType == .address)
+        #expect(diner.query == "Route 66 Diner")
+
+        let stopPhrase = viewModel.voiceSearchRequest(from: "Stop 75403")
+        #expect(stopPhrase.searchType == .address)
+        #expect(stopPhrase.query == "Stop 75403")
+    }
+
+    @Test @MainActor
     func `Reporting search opened populates initial interactor sections`() {
         let (viewModel, application, _, _) = makeViewModel(dataLoader: MockDataLoader(testName: name))
         let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3)))

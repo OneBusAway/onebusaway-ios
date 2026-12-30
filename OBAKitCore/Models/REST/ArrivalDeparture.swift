@@ -347,6 +347,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     /// This becomes relevant at the beginning of a trip, where a vehicle may have a significant delay
     /// between its arrival and departure due to a scheduled layover.
     public var arrivalDepartureStatus: ArrivalDepartureStatus {
+        if arrivalEnabled != departureEnabled { return departureEnabled ? .departing : .arriving }
         return stopSequence == 0 ? .departing : .arriving
     }
 
@@ -377,7 +378,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
         departureDate >= Self.earliestPlausibleDate
     }
 
-    /// A singluar value that can be displayed in the UI to represent the best date for this trip.
+    /// A singular value that can be displayed in the UI to represent the best date for this trip.
     public var arrivalDepartureDate: Date {
         switch arrivalDepartureStatus {
         case .arriving:

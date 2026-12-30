@@ -118,6 +118,17 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
         setRegionState(nil, isFromSync: true)
     }
 
+    /// Applies the region from the same snapshot the bookmark store accepted.
+    /// A repeated payload can still restore the previously accepted region.
+    @discardableResult
+    public func applySyncedPayload(_ payload: WatchSyncPayload) -> Bool {
+        let updated = bookmarkStore.update(payload: payload)
+        if let region = bookmarkStore.syncedRegion {
+            applySyncedRegionIfNeeded(region)
+        }
+        return updated
+    }
+
     /// Applies `region` received from the companion app when no region is
     /// currently selected or the active selection already originated from sync.
     @discardableResult

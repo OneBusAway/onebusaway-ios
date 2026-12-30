@@ -57,8 +57,9 @@ public struct TransitAlertTimeframe {
     /// last one ended. Empty when the alert gives no time at all.
     public func lines(for periods: [TransitAlertActivePeriod], now: Date) -> [String] {
         // A period open at both ends says nothing a rider can use.
+        var seen: Set<TransitAlertActivePeriod> = []
         let bounded = periods
-            .filter { $0.start != nil || $0.end != nil }
+            .filter { ($0.start != nil || $0.end != nil) && seen.insert($0).inserted }
             .sorted { ($0.start ?? .distantPast, $0.end ?? .distantFuture) < ($1.start ?? .distantPast, $1.end ?? .distantFuture) }
         guard !bounded.isEmpty else { return [] }
 
@@ -103,10 +104,23 @@ public struct TransitAlertTimeframe {
     }
 
     private func rangeText(from start: Date, to end: Date, now: Date) -> String {
+        let dateTemplate = template(for: [start, end], now: now)
+        if timeZone.secondsFromGMT(for: start) != timeZone.secondsFromGMT(for: end) {
+            // An interval formatter can collapse equal clock readings during
+            // the repeated hour, even when the template includes a zone.
+            let formatter = DateFormatter()
+            formatter.locale = locale
+            formatter.timeZone = timeZone
+            formatter.setLocalizedDateFormatFromTemplate(dateTemplate + "O")
+            let first = Formatters.isolateBidirectionalSegment(formatter.string(from: start), locale: locale)
+            let last = Formatters.isolateBidirectionalSegment(formatter.string(from: end), locale: locale)
+            return Formatters.isolateRTLString("\(first) – \(last)", locale: locale)
+        }
+
         let formatter = DateIntervalFormatter()
         formatter.locale = locale
         formatter.timeZone = timeZone
-        formatter.dateTemplate = template(for: [start, end], now: now)
+        formatter.dateTemplate = dateTemplate
         return badged(formatter.string(from: start, to: end), at: start)
     }
 

@@ -203,6 +203,6 @@ extension BookmarkArrivalsLoader {
 
 private extension BookmarkArrivalsRequest {
     func nextArrival(in arrivals: [ArrivalDeparture], after now: Date) -> ArrivalDeparture? {
-        matching(arrivals).first { $0.arrivalDepartureDate > now }
+        matching(arrivals, at: now).first { $0.arrivalDepartureDate > now }
     }
 }

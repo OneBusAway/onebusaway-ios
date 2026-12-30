@@ -151,6 +151,14 @@ public final class WatchDeepLinkResolver {
         in bookmarks: [WatchBookmark],
         currentRegion: Region?
     ) -> WatchBookmark? {
+        if let bookmarkID = stopData.bookmarkID,
+           let bookmark = bookmarks.first(where: {
+               $0.id == bookmarkID && $0.stopID == stopData.stopID
+                   && (stopData.regionID == nil || Int($0.regionIdentifier) == stopData.regionID)
+           }) {
+            return bookmark
+        }
+
         if let regionID = stopData.regionID {
             return bookmarks.first {
                 $0.stopID == stopData.stopID && Int($0.regionIdentifier) == regionID

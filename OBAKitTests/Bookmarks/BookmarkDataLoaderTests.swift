@@ -708,14 +708,15 @@ final class BookmarkDataLoaderTests: OBATestCase {
     /// `loadDataAndWait()` in the same main-actor turn must leave the waiter on
     /// the *second* batch. The first batch's deferred task must not release it
     /// early, and the wait must resolve only after the second batch drains.
-    @Test @MainActor
+    @Test(.timeLimit(.minutes(1))) @MainActor
     func `loadData then loadDataAndWait in the same turn waits for the second batch`() async throws {
         let (loader, gate, stopID) = try makeGatedLoader(autoRefreshes: false)
 
         loader.loadData()
-        // Release the gate from a separate task...
+        // Release the gate from a separate task, on the first request: the first
+        // batch is retired at once, so its own request may never be sent...
         let releaser = Task { @MainActor in
-            await gate.waitForRequests(count: 2)
+            await gate.waitForRequests(count: 1)
             gate.releaseAll()
         }
         // ...and `await` `loadDataAndWait()` *directly*, not inside `async let`

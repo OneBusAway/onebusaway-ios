@@ -8,17 +8,18 @@
 //
 
 import Foundation
-import Combine
+import Observation
 import SwiftUI
 import OBAKitCore
 
 /// View model that manages schedule data for a specific route
 @MainActor
-class ScheduleForRouteViewModel: ObservableObject {
+@Observable
+class ScheduleForRouteViewModel {
 
-    // MARK: - Published Properties
+    // MARK: - Observed Properties
 
-    @Published var scheduleData: ScheduleForRoute? {
+    var scheduleData: ScheduleForRoute? {
         didSet {
             let resolvedIndex = resolvedDirectionIndex(afterReplacing: oldValue?.stopTripGroupings ?? [])
             if selectedDirectionIndex != resolvedIndex {
@@ -26,28 +27,71 @@ class ScheduleForRouteViewModel: ObservableObject {
             }
         }
     }
-    @Published var selectedDate: Date
-    @Published var selectedDirectionIndex: Int = 0
-    @Published var isLoading: Bool = false
-    @Published var error: Error?
+    var selectedDate: Date
+    var selectedDirectionIndex: Int = 0
+    var isLoading: Bool = false
+    private(set) var isStaticDataExpired = false
+    var error: Error?
 
     /// Bumped when `formatters.timeZone` lands so timetable cells redraw.
-    @Published private(set) var formattersTimeZoneGeneration = 0
+    private(set) var formattersTimeZoneGeneration = 0
 
-    private var formattersTimeZoneCancellable: AnyCancellable?
+    /// Listens for `formatters.timeZone` changes until this model goes away.
+    @ObservationIgnored private(set) var timeZoneTask: Task<Void, Never>?
 
     // MARK: - Public Properties
 
     let routeID: RouteID
     let application: Application
 
-    /// Bumped at the start of each fetch so a cancelled request cannot clear
+    /// Bumped at the start of each fetch so a cancelled or superseded request cannot clear
     /// `isLoading` or set `error` after a newer fetch has begun.
-    private var fetchGeneration = 0
+    @ObservationIgnored private var fetchGeneration = 0
+    @ObservationIgnored private let apiServiceProvider: @MainActor () -> RESTAPIService?
+
+    /// Calendar day (in `application.formatters.timeZone` at load time) for `scheduleData`.
+    private var loadedScheduleDay: DateComponents?
+
+    private static func calendarDay(for date: Date, timeZone: TimeZone) -> DateComponents {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar.dateComponents([.year, .month, .day], from: date)
+    }
+
+    /// Whether the currently loaded `scheduleData` matches `selectedDate` in the active time zone.
+    private var hasScheduleForSelectedDate: Bool {
+        _ = formattersTimeZoneGeneration
+        guard scheduleData != nil, let loadedScheduleDay else { return false }
+        return Self.calendarDay(for: selectedDate, timeZone: application.formatters.timeZone) == loadedScheduleDay
+    }
+
+    /// What the route timetable section renders when `contentState` is `.content`.
+    enum TimetableState: Equatable {
+        case noStops
+        case noTrips
+        case timetable
+    }
 
     /// What the route schedule screen shows.
     var contentState: ScheduleContentState {
-        ScheduleContentState(isLoading: isLoading, hasContent: scheduleData != nil, error: error)
+        let hasCurrentContent = hasScheduleForSelectedDate
+        let isSwitchingDate = scheduleData != nil && !hasCurrentContent && error == nil
+        return ScheduleContentState(
+            isLoading: isLoading || isSwitchingDate,
+            hasContent: hasCurrentContent,
+            error: error
+        )
+    }
+
+    /// What the timetable body renders once `contentState` is `.content`.
+    var timetableState: TimetableState {
+        if stopNames.isEmpty {
+            return .noStops
+        }
+        if departureTimesDisplay.isEmpty {
+            return .noTrips
+        }
+        return .timetable
     }
 
     /// The route name, if available from schedule data
@@ -129,7 +173,8 @@ class ScheduleForRouteViewModel: ObservableObject {
     /// each visit to its own column (and short-turn trips leave unvisited
     /// columns `nil`).
     var departureTimes: [[Date?]] {
-        guard let direction = currentDirection,
+        guard hasScheduleForSelectedDate,
+              let direction = currentDirection,
               let scheduleDate = scheduleData?.scheduleDate else {
             return []
         }
@@ -144,12 +189,9 @@ class ScheduleForRouteViewModel: ObservableObject {
         let timeZone = application.formatters.timeZone
 
         return direction.tripsWithStopTimes.map { tripWithStopTimes in
-            var row = [Date?](repeating: nil, count: columnCount)
+            var visits = [ScheduleForRoute.RouteScheduleStopTime?](repeating: nil, count: columnCount)
             var nextColumn = 0
-            // Sort stably by departure time so out-of-order payloads still match
-            // repeated circular-route stops in chronological order while ties
-            // preserve their original stop sequence.
-            let orderedStopTimes = tripWithStopTimes.stopTimes.sorted { $0.departureTime < $1.departureTime }
+            let orderedStopTimes = Self.orderedScheduleVisits(tripWithStopTimes.stopTimes)
 
             for stopTime in orderedStopTimes {
                 guard let candidateColumns = positionsByStopID[stopTime.stopID] else {
@@ -157,16 +199,21 @@ class ScheduleForRouteViewModel: ObservableObject {
                 }
 
                 if let column = candidateColumns.first(where: { $0 >= nextColumn }) {
-                    row[column] = stopTime.departureDate(for: scheduleDate, timeZone: timeZone)
+                    visits[column] = stopTime
                     nextColumn = column + 1
-                } else if let column = candidateColumns.first(where: { row[$0] == nil }) {
+                } else if let column = candidateColumns.first(where: { visits[$0] == nil }) {
                     // Preserve out-of-order stop times (e.g. branch variations) without
                     // overwriting an earlier column or rewinding the forward cursor.
-                    row[column] = stopTime.departureDate(for: scheduleDate, timeZone: timeZone)
+                    visits[column] = stopTime
                 }
             }
 
-            return row
+            // A visit without pickup or drop-off still occupies its column so
+            // a later visit to the same stop stays under the right heading.
+            return visits.map { visit in
+                guard let visit, visit.departureEnabled || visit.arrivalEnabled else { return nil }
+                return Self.effectiveDate(for: visit, on: scheduleDate, timeZone: timeZone)
+            }
         }
     }
 
@@ -200,18 +247,49 @@ class ScheduleForRouteViewModel: ObservableObject {
         return sortedDepartureTimes
     }
 
-    /// Calculates the actual start time for a trip by finding the earliest departure across all stops.
+    /// Calculates the actual start time for a trip by finding the earliest effective time across enabled stops.
     /// This is used for sorting trips chronologically, since some trips may not serve the first stop.
     private func actualStartTime(for trip: ScheduleForRoute.TripWithStopTimes, scheduleDate: Date) -> Date? {
         trip.stopTimes
-            .min(by: { $0.departureTime < $1.departureTime })?
-            .departureDate(for: scheduleDate, timeZone: application.formatters.timeZone)
+            .filter { $0.departureEnabled || $0.arrivalEnabled }
+            .min(by: { Self.effectiveScheduleSeconds(for: $0) < Self.effectiveScheduleSeconds(for: $1) })
+            .map { Self.effectiveDate(for: $0, on: scheduleDate, timeZone: application.formatters.timeZone) }
+    }
+
+    private static func orderedScheduleVisits(
+        _ visits: [ScheduleForRoute.RouteScheduleStopTime]
+    ) -> [ScheduleForRoute.RouteScheduleStopTime] {
+        func isUntimed(_ visit: ScheduleForRoute.RouteScheduleStopTime) -> Bool {
+            !visit.arrivalEnabled && !visit.departureEnabled &&
+                visit.arrivalTime == 0 && visit.departureTime == 0
+        }
+
+        // Servers encode an unserved visit with two zero times. Keep its
+        // position in the payload while sorting timed visits chronologically.
+        var timed = visits.filter { !isUntimed($0) }
+            .sorted { effectiveScheduleSeconds(for: $0) < effectiveScheduleSeconds(for: $1) }
+            .makeIterator()
+        return visits.map { isUntimed($0) ? $0 : timed.next() ?? $0 }
+    }
+
+    private static func effectiveScheduleSeconds(for stopTime: ScheduleForRoute.RouteScheduleStopTime) -> Int {
+        stopTime.departureEnabled || !stopTime.arrivalEnabled ? stopTime.departureTime : stopTime.arrivalTime
+    }
+
+    private static func effectiveDate(
+        for stopTime: ScheduleForRoute.RouteScheduleStopTime,
+        on scheduleDate: Date,
+        timeZone: TimeZone
+    ) -> Date {
+        stopTime.departureEnabled || !stopTime.arrivalEnabled
+            ? stopTime.departureDate(for: scheduleDate, timeZone: timeZone)
+            : stopTime.arrivalDate(for: scheduleDate, timeZone: timeZone)
     }
 
     // MARK: - Time Formatters
 
     /// Follows the user's 12/24-hour setting. Internal, not private, so tests can pin a locale.
-    lazy var timeFormatter: DateFormatter = {
+    @ObservationIgnored lazy var timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .none
         formatter.timeStyle = .short
@@ -219,7 +297,7 @@ class ScheduleForRouteViewModel: ObservableObject {
         return formatter
     }()
 
-    private lazy var accessibilityTimeFormatter: DateFormatter = {
+    @ObservationIgnored private lazy var accessibilityTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .none
         formatter.timeStyle = .short
@@ -230,48 +308,66 @@ class ScheduleForRouteViewModel: ObservableObject {
 
     // MARK: - Initialization
 
-    init(routeID: RouteID, application: Application, initialDate: Date = Date()) {
+    init(
+        routeID: RouteID,
+        application: Application,
+        initialDate: Date = Date(),
+        apiServiceProvider: (@MainActor () -> RESTAPIService?)? = nil
+    ) {
         self.routeID = routeID
         self.application = application
         self.selectedDate = initialDate
+        self.apiServiceProvider = apiServiceProvider ?? { [weak application] in application?.apiService }
 
-        formattersTimeZoneCancellable = NotificationCenter.default
-            .publisher(for: .formattersTimeZoneDidChange, object: application.formatters)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
+        let timeZoneChanges = NotificationCenter.default.notifications(named: .formattersTimeZoneDidChange, object: application.formatters)
+        timeZoneTask = Task { [weak self] in
+            for await _ in timeZoneChanges {
+                guard !Task.isCancelled, let self else { return }
                 self.timeFormatter.timeZone = self.application.formatters.timeZone
                 self.accessibilityTimeFormatter.timeZone = self.application.formatters.timeZone
                 self.formattersTimeZoneGeneration += 1
             }
+        }
+    }
+
+    isolated deinit {
+        timeZoneTask?.cancel()
     }
 
     // MARK: - Public Methods
 
     /// Fetches the schedule for the current route and date
     func fetchSchedule() async {
-        guard let apiService = application.apiService else {
-            error = UnstructuredError(Strings.locationUnavailable)
-            return
-        }
-
         fetchGeneration += 1
         let generation = fetchGeneration
-        isLoading = true
-        error = nil
         defer {
             if generation == fetchGeneration {
                 isLoading = false
             }
         }
 
+        guard let apiService = apiServiceProvider() else {
+            if !Task.isCancelled {
+                error = UnstructuredError(Strings.locationUnavailable)
+            }
+            return
+        }
+
+        isLoading = true
+        error = nil
+        let requestedDate = selectedDate
+        let requestedTimeZone = application.formatters.timeZone
+        let requestedDay = Self.calendarDay(for: requestedDate, timeZone: requestedTimeZone)
+
         do {
             let response = try await apiService.getScheduleForRoute(
                 routeID: routeID,
-                date: selectedDate,
-                timeZone: application.formatters.timeZone
+                date: requestedDate,
+                timeZone: requestedTimeZone
             )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
+            isStaticDataExpired = response.isStaticDataExpired
+            loadedScheduleDay = requestedDay
             scheduleData = response.entry
         } catch let apiError as APIError {
             guard generation == fetchGeneration, !Task.isCancelled else { return }
