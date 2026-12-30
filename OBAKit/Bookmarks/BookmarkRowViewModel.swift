@@ -125,6 +125,12 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
     /// `nil` for bookmarks without a destination, and while there are no departures.
     let destinationStatus: BookmarkDestinationStatus?
 
+    /// The agency alerts active now that concern this bookmark, newest first;
+    /// see `AgencyAlertIndex.alerts(for:showingRoute:activeAt:)`. Looked up
+    /// again on every rebuild and whenever the store's alerts change, so one
+    /// that has ended goes.
+    private(set) var serviceAlerts: [AgencyAlert]
+
     /// - Parameter destinationLookup: For a bookmark with a destination, reports
     ///   whether each departure reaches it. Departures known not to reach it are
     ///   dropped, so the card never offers a bus that won't get the rider home.
@@ -136,7 +142,8 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
         fetchFailed: Bool = false,
         savedArrivalsDate: Date? = nil,
         scheduledDepartures: [ScheduledDeparture] = [],
-        destinationLookup: ((ArrivalDeparture) -> DestinationArrivalLookup)? = nil
+        destinationLookup: ((ArrivalDeparture) -> DestinationArrivalLookup)? = nil,
+        serviceAlerts: [AgencyAlert] = []
     ) {
         self.bookmark = bookmark
         self.id = bookmark.id
@@ -189,6 +196,7 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
         }
         self.highlightedTripIDs = highlightedTripIDs
         self.routesSubtitle = bookmark.isTripBookmark ? nil : Formatters.formattedRoutes(bookmark.stop.routes)
+        self.serviceAlerts = serviceAlerts
     }
 
     static func == (lhs: BookmarkRowViewModel, rhs: BookmarkRowViewModel) -> Bool {
@@ -207,7 +215,22 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
         lhs.highlightedTripIDs == rhs.highlightedTripIDs &&
         lhs.routesSubtitle == rhs.routesSubtitle &&
         lhs.destinationStopName == rhs.destinationStopName &&
-        lhs.destinationStatus == rhs.destinationStatus
+        lhs.destinationStatus == rhs.destinationStatus &&
+        sameAlerts(lhs.serviceAlerts, rhs.serviceAlerts)
+    }
+
+    /// By identity: the store makes new alerts at each fetch, and an agency can
+    /// change an alert's text and keep its ID, so equal IDs aren't enough.
+    private static func sameAlerts(_ lhs: [AgencyAlert], _ rhs: [AgencyAlert]) -> Bool {
+        lhs.elementsEqual(rhs) { $0 === $1 }
+    }
+
+    /// This row with `alerts` in place of its own: for when the store's alerts
+    /// change and nothing else about the row has.
+    func replacingServiceAlerts(_ alerts: [AgencyAlert]) -> BookmarkRowViewModel {
+        var row = self
+        row.serviceAlerts = alerts
+        return row
     }
 
     /// Rider-facing text for the route pill on bookmark cards. Prefers a non-blank
@@ -253,8 +276,8 @@ extension BookmarkRowViewModel {
     /// A whole-stop bookmark's row: every route's next departures at the stop,
     /// as Siri lists them (`NextDeparturesLoader.boardable`), with the rider's
     /// arrival and departure filter and the stop's hidden routes. The saved
-    /// timetable hides the same routes; the filter, real-time or schedule,
-    /// has nothing to choose there. No departure flashes.
+    /// timetable and the alerts leave out the same routes; the filter,
+    /// real-time or schedule, has nothing to choose there. No departure flashes.
     init(stopBookmark bookmark: Bookmark, loader: BookmarkDataLoader, application: Application) {
         let stopID = bookmark.stopID
         let preferences = application.currentRegion.map { application.stopPreferencesDataStore.preferences(stopID: stopID, region: $0) } ?? StopPreferences()
@@ -272,7 +295,8 @@ extension BookmarkRowViewModel {
             hasLoadedArrivalData: loader.hasFetchedData(forStopID: stopID),
             fetchFailed: loader.fetchFailed(forStopID: stopID),
             savedArrivalsDate: loader.savedArrivalsDate(forStopID: stopID),
-            scheduledDepartures: loader.scheduledDepartures(forStopID: stopID).filter { isShown($0.routeID) }
+            scheduledDepartures: loader.scheduledDepartures(forStopID: stopID).filter { isShown($0.routeID) },
+            serviceAlerts: application.alertsStore.alertIndex.alerts(for: bookmark, showingRoute: isShown)
         )
     }
 

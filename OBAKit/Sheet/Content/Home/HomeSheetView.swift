@@ -615,7 +615,8 @@ struct HomeSheetView: View {
             HomeBookmarkCards(
                 rows: viewModel.bookmarks.rows,
                 onSelect: Self.makeBookmarkSelectionHandler(application: application, coordinator: coordinator),
-                onTogglePin: { viewModel.bookmarks.togglePin($0.bookmark) }
+                onTogglePin: { viewModel.bookmarks.togglePin($0.bookmark) },
+                onSelectAlert: onSelectAlert
             )
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)

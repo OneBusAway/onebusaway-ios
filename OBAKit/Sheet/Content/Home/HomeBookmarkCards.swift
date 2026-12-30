@@ -17,6 +17,9 @@ struct HomeBookmarkCards: View {
     let rows: [BookmarkRowViewModel]
     let onSelect: (BookmarkRowViewModel) -> Void
     let onTogglePin: (BookmarkRowViewModel) -> Void
+    /// Opens a service alert from a card's mark, context menu or VoiceOver
+    /// actions.
+    var onSelectAlert: (AgencyAlert) -> Void = { _ in }
 
     @Environment(\.obaFormatters) private var formatters
 
@@ -52,17 +55,24 @@ struct HomeBookmarkCards: View {
         Button {
             onSelect(row)
         } label: {
-            HomeBookmarkCard(row: row)
+            HomeBookmarkCard(row: row, onSelectAlert: onSelectAlert)
         }
         .buttonStyle(.plain)
         // On the button, one element per card, with the same words the
         // Bookmarks tab's rows speak, so a bookmark sounds the same
-        // wherever it is.
+        // wherever it is. The alert mark's own control is inside it, so
+        // VoiceOver opens an alert through the card's actions.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
-        .accessibilityValue(HomeBookmarkCard.accessibilityValue(for: row, formatters: formatters))
+        .accessibilityValue(row.accessibilityValue(base: HomeBookmarkCard.accessibilityValue(for: row, formatters: formatters)))
         .accessibilityAddTraits([.isButton, .updatesFrequently])
+        .serviceAlertActions(row.serviceAlerts, onSelect: onSelectAlert)
         .contextMenu {
+            if !row.serviceAlerts.isEmpty {
+                Section {
+                    ServiceAlertMenuItems(alerts: row.serviceAlerts, onSelect: onSelectAlert)
+                }
+            }
             // Pinning is reachable from the card it affects, not only
             // from the Bookmarks tab: this row is where the result shows.
             BookmarkPinButton(isPinned: row.isPinned) {
@@ -77,6 +87,9 @@ struct HomeBookmarkCards: View {
 /// next departures across its routes.
 struct HomeBookmarkCard: View {
     let row: BookmarkRowViewModel
+
+    /// Opens one of the bookmark's service alerts, from its mark.
+    var onSelectAlert: (AgencyAlert) -> Void = { _ in }
 
     /// How many departures a stop bookmark's card lists: fewer than its
     /// Bookmarks row, so the card is no taller than a trip bookmark's.
@@ -117,11 +130,23 @@ struct HomeBookmarkCard: View {
         return later.map { $0.formatted() }.formatted(.list(type: .and, width: .narrow))
     }
 
+    /// The space between the badge's row and the name.
+    private static let rowSpacing: CGFloat = 8
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
             HStack(alignment: .top, spacing: 6) {
                 badge
                 Spacer(minLength: 0)
+                if !row.serviceAlerts.isEmpty {
+                    // In the badge's row, so the card grows no taller for it.
+                    BookmarkAlertMark(
+                        alerts: row.serviceAlerts,
+                        rowHeight: 32 * badgeScale,
+                        spacingBelow: Self.rowSpacing,
+                        onSelect: onSelectAlert
+                    )
+                }
                 if row.isPinned {
                     BookmarkPinIndicator()
                 }
