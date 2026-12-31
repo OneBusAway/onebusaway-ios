@@ -67,7 +67,8 @@ class PrivacyManifestAuditorTests(unittest.TestCase):
             '// trailing comment without newline UserDefaults'
         )
         stripped = auditor.strip_comments_and_strings(source)
-        self.assertIn("systemUptime", stripped)
+        self.assertEqual(stripped.count("systemUptime"), 1)
+        self.assertNotIn("still commented", stripped)
         self.assertNotIn("UserDefaults", stripped)
         self.assertNotIn("systemFreeSize", stripped)
         self.assertNotIn("modificationDate", stripped)
