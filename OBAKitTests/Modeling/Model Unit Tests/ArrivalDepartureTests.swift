@@ -500,6 +500,24 @@ final class ArrivalDepartureTests: OBATestCase {
         #expect(arrivalDeparture.deviationFromScheduleInMinutes == testCase.expectedDeviationMinutes)
     }
 
+    @Test(arguments: [0, 5])
+    func `Prediction times the feed does not vouch for leave the countdown on the timetable`(stopSequence: Int) throws {
+        let arrivalDeparture = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: 1_700_000_000,
+            predictedArrival: 1_700_000_900,
+            scheduledDeparture: 1_700_000_600,
+            predictedDeparture: 1_700_001_500,
+            stopSequence: stopSequence
+        )
+        let scheduled = stopSequence == 0 ? arrivalDeparture.scheduledDeparture : arrivalDeparture.scheduledArrival
+
+        #expect(arrivalDeparture.arrivalDepartureDate == scheduled)
+        #expect(arrivalDeparture.departureDate == arrivalDeparture.scheduledDeparture)
+        #expect(arrivalDeparture.arrivalDepartureMinutes(from: scheduled.addingTimeInterval(-120)) == 2)
+        #expect(arrivalDeparture.temporalState(at: scheduled.addingTimeInterval(60)) == .past)
+    }
+
     // MARK: - Parameterized Temporal State Matrix
 
     nonisolated struct TemporalStateCase: @unchecked Sendable, CustomTestStringConvertible {
