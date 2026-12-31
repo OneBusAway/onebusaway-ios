@@ -310,15 +310,31 @@ class MapFloatingPanelController: VisualEffectViewController,
         mapPanelDelegate?.mapPanelController(self, didSelectStop: stop.id)
     }
 
+    /// The map leaves search once the route has loaded.
+    func searchInteractor(_ searchInteractor: SearchInteractor, showRoute destination: RouteDestination) {
+        searchTask?.cancel()
+        application.queueOrOpenRoute(destination)
+    }
+
     func searchInteractorClearRecentSearches(_ searchInteractor: SearchInteractor) {
-        let alertController = UIAlertController.deletionAlert(title: Strings.clearRecentSearchesConfirmation) { [weak self] _ in
+        confirmClearing(title: Strings.clearRecentSearchesConfirmation) { $0.deleteAllRecentMapItems() }
+    }
+
+    func searchInteractorClearRecentRoutes(_ searchInteractor: SearchInteractor) {
+        confirmClearing(title: SearchInteractor.clearRecentRoutesConfirmation) { $0.deleteAllRecentRoutes() }
+    }
+
+    private func confirmClearing(title: String, clear: @escaping (UserDataStore) -> Void) {
+        let alertController = UIAlertController.deletionAlert(title: title) { [weak self] _ in
             guard let self = self else { return }
-            self.application.userDataStore.deleteAllRecentMapItems()
+            clear(self.application.userDataStore)
             self.searchInteractor.searchModeObjects(text: searchBarText)
         }
 
         present(alertController, animated: true, completion: nil)
     }
+
+    var offersSearchScopes: Bool { false }
 
     var isVehicleSearchAvailable: Bool {
         application.features.obaco == .running
@@ -330,6 +346,9 @@ class MapFloatingPanelController: VisualEffectViewController,
     }
 
     public func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) {
+        // The list still holds the last search's rows, or none yet.
+        searchBarText = searchBar.text ?? ""
+        searchInteractor.searchModeObjects(text: searchBarText)
         inSearchMode = true
         searchBar.showsCancelButton = true
     }

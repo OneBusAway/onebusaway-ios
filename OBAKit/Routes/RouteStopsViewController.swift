@@ -93,6 +93,10 @@ class RouteStopsViewController: UIViewController, AppContext {
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        if let route = stopsForRoute.route {
+            application.userDataStore.addRecentRoute(route)
+        }
+
         // The grouped colour the UIKit list sat on, so its cards keep their edges.
         view.backgroundColor = .systemGroupedBackground
 

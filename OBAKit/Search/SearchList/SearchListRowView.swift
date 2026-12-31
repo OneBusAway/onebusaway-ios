@@ -46,6 +46,8 @@ struct SearchListRowView: View {
             errorRow
         case .clearRecents:
             clearRecentsRow
+        case .route(let route):
+            RouteListRow(route: route, subtitle: row.subtitle) { row.action?() }
         case .quickSearch, .recentStop, .bookmark, .placemark, .searchResult:
             actionRow
         }
@@ -185,7 +187,7 @@ struct SearchListRowView: View {
                     badgedIcon(icon, size: 24, iconInset: 8)
                 case .error:
                     plainIcon(icon, size: 20, tint: Color(uiColor: ThemeColors.shared.warningText))
-                case .clearRecents, .loading, .noResults:
+                case .clearRecents, .loading, .noResults, .route:
                     plainIcon(icon)
                 }
             }

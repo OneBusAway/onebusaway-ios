@@ -127,6 +127,11 @@ final class SearchResultRouter {
             let route = AppSheetRoute.routeStops(stopsForRoute)
             displayModel.show(stopsForRoute: stopsForRoute, owner: route)
             coordinator.push(route)
+            // Not as the sheet appears: the sheet system rebuilds its view while
+            // the rider is still on the page.
+            if let openedRoute = stopsForRoute.route {
+                application.userDataStore.addRecentRoute(openedRoute)
+            }
 
         case .vehicle(let vehicle):
             onPresentVehicleTrip(vehicle)

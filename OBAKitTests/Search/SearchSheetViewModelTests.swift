@@ -144,6 +144,42 @@ final class SearchSheetViewModelTests: OBATestCase {
         #expect(application.userDataStore.recentMapItems.isEmpty)
     }
 
+    @Test @MainActor
+    func `Clearing recent routes asks first, then takes them off the list`() throws {
+        let (viewModel, application, _, _) = makeViewModel(dataLoader: MockDataLoader(testName: name))
+        let store = application.userDataStore
+        store.addRecentRoute(try RouteEntityMappingTests.makeRoute(id: "1_44", shortName: "44", region: 1))
+        viewModel.scope = .routes
+
+        try #require(viewModel.searchInteractor.sections.last?.content.last).action?()
+        #expect(viewModel.isConfirmingClearRecentRoutes)
+        #expect(!viewModel.isConfirmingClearRecents)
+        #expect(store.recentRoutes.count == 1)
+
+        viewModel.confirmClearRecentRoutes()
+        #expect(store.recentRoutes.isEmpty)
+        #expect(viewModel.searchInteractor.sections.isEmpty)
+    }
+
+    /// `Application` holds the route until there's a root UI, which this test has
+    /// none of.
+    @Test @MainActor
+    func `Picking a route replaces a search still running, and keeps search up while it loads`() throws {
+        let (viewModel, application, coordinator, _) = makeViewModel(dataLoader: MockDataLoader(testName: name))
+        application.userDataStore.addRecentRoute(try RouteEntityMappingTests.makeRoute(id: "1_44", shortName: "44", region: 1))
+        coordinator.push(.search)
+        viewModel.scope = .routes
+        viewModel.performSearch(request: SearchRequest(query: "8", type: .route))
+        let search = try #require(viewModel.searchTask)
+
+        try #require(viewModel.searchInteractor.sections.first?.content.first).action?()
+
+        #expect(search.isCancelled)
+        #expect(!viewModel.isSearching)
+        #expect(application.pendingRouteDestination == RouteDestination(regionID: 1, routeID: "1_44"))
+        #expect(coordinator.currentRoute == .search)
+    }
+
     /// A search that matches nothing raises a message, which the view turns into the
     /// same alert the UIKit path shows.
     @Test @MainActor

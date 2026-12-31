@@ -34,9 +34,10 @@ nonisolated struct SpotlightRouteIndex: RouteEntityIndexing {
 }
 
 /// Keeps the current region's routes in Spotlight, as `StopSpotlightIndexer`
-/// keeps its stops: the routes of the rider's trip bookmarks at priority 2,
-/// and every other cached route at 1, each route once. A region sync caches
-/// every route of the region. Tapping a result opens it through `OpenRouteIntent`.
+/// keeps its stops: the routes the rider bookmarked, from their own page or
+/// through a trip, at priority 2, and every other cached route at 1, each route
+/// once. A region sync caches every route of the region. Tapping a result opens
+/// it through `OpenRouteIntent`.
 ///
 /// `Application` creates one at launch, so only a launched app writes the
 /// index. Runs happen one at a time, off the main actor. It remembers its own
@@ -83,7 +84,7 @@ final class RouteSpotlightIndexer {
     private var latestReplace: Task<Void, any Error>?
 
     /// The routes the latest requested run indexes at priority 2, so a bookmark
-    /// change can tell which ones lost their trip bookmark.
+    /// change can tell which ones lost their last bookmark.
     private var indexedBookmarks: [RouteEntity] = []
 
     /// `userDefaults` remembers the last finished replace across launches. It
@@ -107,12 +108,9 @@ final class RouteSpotlightIndexer {
         self.now = now
         self.batchSize = batchSize
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(bookmarksDidChange),
-            name: .bookmarksDidChange,
-            object: nil
-        )
+        for name in [Notification.Name.bookmarksDidChange, .savedRoutesDidChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(bookmarksDidChange), name: name, object: nil)
+        }
     }
 
     isolated deinit {
@@ -150,8 +148,8 @@ final class RouteSpotlightIndexer {
         return replace(with: snapshot)
     }
 
-    /// Re-indexes the trip bookmarks' routes at priority 2 without clearing,
-    /// after the run in flight. A route that lost its last trip bookmark drops
+    /// Re-indexes the bookmarked routes at priority 2 without clearing, after
+    /// the run in flight. A route that lost its last bookmark of either kind drops
     /// to 1, indexed from the copy the indexer last had; one the cache doesn't
     /// hold stays there until the next replace drops it.
     func indexBookmarks() {
@@ -252,7 +250,8 @@ final class RouteSpotlightIndexer {
         // calls `replaceAll()` once one is chosen.
         guard let region = currentRegion() else { return nil }
 
-        let bookmarked = RouteEntityMapping.bookmarkedRoutes(userDataStore.findBookmarks(in: region), regionID: region.regionIdentifier)
+        let riderRoutes = RiderRoutes(saved: userDataStore.savedRoutes, bookmarks: userDataStore.findBookmarks(in: region))
+        let bookmarked = RouteEntityMapping.bookmarkedRoutes(riderRoutes, regionID: region.regionIdentifier)
         return Snapshot(regionID: region.regionIdentifier, bookmarked: bookmarked)
     }
 
@@ -337,7 +336,7 @@ final class RouteSpotlightIndexer {
         return run
     }
 
-    /// Indexes the snapshot's trip-bookmark routes, then the cached ones.
+    /// Indexes the snapshot's bookmarked routes, then the cached ones.
     nonisolated private static func fill(
         _ index: any RouteEntityIndexing,
         from snapshot: Snapshot,
@@ -378,8 +377,8 @@ final class RouteSpotlightIndexer {
         } while cursor != nil
     }
 
-    /// `.bookmarksDidChange` may be posted off the main actor, so hop rather than
-    /// assuming the poster's isolation.
+    /// Either store notification may be posted off the main actor, so hop rather
+    /// than assuming the poster's isolation.
     @objc private nonisolated func bookmarksDidChange() {
         Task { @MainActor [weak self] in
             self?.indexBookmarks()

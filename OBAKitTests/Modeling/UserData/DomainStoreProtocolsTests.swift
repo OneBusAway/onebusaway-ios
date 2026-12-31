@@ -37,6 +37,7 @@ final class DomainStoreProtocolsTests: OBATestCase {
         let userDataStore: any UserDataStore = store
         let bookmarksStore: any BookmarksStoreProtocol = userDataStore
         let recentStopsStore: any RecentStopsStoreProtocol = userDataStore
+        let recentRoutesStore: any RecentRoutesStoreProtocol = userDataStore
         let proximityAlertsStore: any ProximityAlertsStoreProtocol = userDataStore
         let savedRoutesStore: any SavedRoutesStoreProtocol = userDataStore
         let surveyStateStore: any SurveyStateStoreProtocol = userDataStore
@@ -45,6 +46,7 @@ final class DomainStoreProtocolsTests: OBATestCase {
 
         #expect(bookmarksStore === store)
         #expect(recentStopsStore === store)
+        #expect(recentRoutesStore === store)
         #expect(proximityAlertsStore === store)
         #expect(savedRoutesStore === store)
         #expect(surveyStateStore === store)

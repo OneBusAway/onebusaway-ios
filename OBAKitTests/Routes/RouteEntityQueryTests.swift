@@ -67,6 +67,19 @@ final class RouteEntityQueryTests: OBATestCase {
         #expect(try await query.entities(matching: "Ballard").map(\.routeID) == ["1_44"])
     }
 
+    /// Read from the app group, so Shortcuts has them before the app launches.
+    @Test func `Saved and recent routes are suggested first, and their ids resolve without the cache`() async throws {
+        setCurrentRegion(1)
+        cacheRoutes([try route("1_2", "2")], regionID: 1)
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        store.addRecentRoute(try RouteEntityMappingTests.makeRoute(id: "1_10", shortName: "10", region: 1))
+        store.add(savedRoute: try SavedRoutesStoreTests.makeSavedRoute("1_44", shortName: "44"))
+
+        #expect(try await makeQuery().suggestedEntities().map(\.title) == ["44", "10", "2"])
+        let resolved = try await makeQuery(withCache: false).entities(for: ["region_1_route_1_10", "region_1_route_1_44"])
+        #expect(resolved.map(\.title) == ["10", "44"])
+    }
+
     /// Spotlight and saved shortcuts can name a route in any region.
     @Test func `An id resolves from the cache of the region it names`() async throws {
         setCurrentRegion(1)

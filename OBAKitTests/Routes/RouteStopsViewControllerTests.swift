@@ -357,6 +357,29 @@ final class RouteStopsViewControllerTests: OBATestCase {
         #expect(saveButton(in: controller) == nil)
     }
 
+    // MARK: - Recent routes
+
+    /// Coming back from a stop or trip opened from the list shows this page again,
+    /// which isn't another visit.
+    @Test func `Opening a route's page makes it a recent route, and coming back to it doesn't move it`() throws {
+        let application = makeApplication()
+        let store = application.userDataStore
+        let data = Fixtures.loadData(file: "stops_for_route_1_44.json")
+        let stopsForRoute = try JSONDecoder.RESTDecoder(regionIdentifier: 1).decode(RESTAPIResponse<StopsForRoute>.self, from: data).entry
+        let controller = RouteStopsViewController(application: application, stopsForRoute: stopsForRoute, delegate: nil)
+        #expect(store.recentRoutes.isEmpty)
+
+        host(controller)
+        #expect(store.recentRoutes(in: application.currentRegion).map(\.shortName) == ["44"])
+
+        store.addRecentRoute(try RouteEntityMappingTests.makeRoute(id: "1_8", shortName: "8", region: 1))
+        controller.beginAppearanceTransition(false, animated: false)
+        controller.endAppearanceTransition()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+        #expect(store.recentRoutes.map(\.shortName) == ["8", "44"])
+    }
+
     // MARK: - Header and stops
 
     /// `StopsForRoute.route` and `.stops` are filled in by `HasReferences`; an

@@ -25,6 +25,7 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
         static let disabledVehicleFeedAgencies = "UserDataStore.disabledVehicleFeedAgencies"
         static let lastSelectedView = "UserDataStore.lastSelectedView"
         static let readServiceAlerts = "UserDataStore.readServiceAlerts"
+        static let recentRoutes = "UserDataStore.recentRoutes"
         static let recentStops = "UserDataStore.recentStops"
         static let recentMapItems = "UserDataStore.recentMapItems"
         static let savedRoutes = "UserDataStore.savedRoutes"
@@ -113,6 +114,29 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             Logger.error("Unable to decode \(key): \(error)")
             return nil
         }
+    }
+
+    /// One element of a stored list, `nil` when it can't be read.
+    private struct StoredElement<Element: Decodable>: Decodable {
+        let element: Element?
+
+        init(from decoder: Decoder) throws {
+            do {
+                element = try Element(from: decoder)
+            } catch {
+                Logger.error("Skipping a stored \(Element.self) that can't be read: \(error)")
+                element = nil
+            }
+        }
+    }
+
+    /// Decodes a stored list, leaving out the elements that can't be read.
+    ///
+    /// Decoding `[Element]` whole would lose every element to a single bad one,
+    /// for good once the next change is written.
+    func decodeReadableElements<Element: Decodable>(of type: Element.Type, key: String) -> [Element] {
+        let stored = decodeUserDefaultsObjects(type: [StoredElement<Element>].self, key: key) ?? []
+        return stored.compactMap(\.element)
     }
 
     /// Encodes an `Encodable` object and stores it in user defaults.

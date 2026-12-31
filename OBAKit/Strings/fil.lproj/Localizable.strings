@@ -1093,8 +1093,17 @@
 /* Error message when schedule fails to load */
 "schedule_view.unable_to_load" = "Hindi ma-load ang iskedyul";
 
+/* Header of the search list section holding the transit routes the rider bookmarked. */
+"search_controller.bookmarked_routes.header" = "Mga Naka-bookmark na Ruta";
+
 /* Title of the Bookmarks search header */
 "search_controller.bookmarks.header" = "Mga Bookmark";
+
+/* Button below the recently opened transit routes in the search list. It clears them. */
+"search_controller.clear_recent_routes" = "I-clear ang Mga Kamakailang Ruta";
+
+/* Confirmation message before clearing the transit routes whose pages the rider recently opened. */
+"search_controller.clear_recent_routes.confirmation" = "Sigurado ka bang gusto mong i-clear ang iyong mga kamakailang ruta?";
 
 /* Body for the empty set indicator on the Search controller. */
 "search_controller.empty_set.body" = "Mag-type ng address, pangalan ng ruta, numero ng hintuan, o sasakyan dito para maghanap.";
@@ -1116,6 +1125,9 @@
 
 /* Quick Search section header in search */
 "search_controller.quick_search.header" = "Mabilisang Paghahanap";
+
+/* Header of the search list section holding the transit routes whose pages the rider recently opened. */
+"search_controller.recent_routes.header" = "Mga Kamakailang Ruta";
 
 /* Quick search prefix for Address. */
 "search_interactor.quick_search.address_prefix" = "Address:";

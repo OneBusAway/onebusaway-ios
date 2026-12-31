@@ -415,6 +415,15 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         startPresentation(stop)
     }
 
+    /// The panel leaves search once the route has loaded, and stays on it to
+    /// report a load that failed.
+    func searchInteractor(_ searchInteractor: SearchInteractor, showRoute destination: RouteDestination) {
+        stopVoiceSearch()
+        cancelSearch()
+        pendingPresentation?.cancel()
+        application.queueOrOpenRoute(destination)
+    }
+
     /// Cancels any in-flight search or queued presentation before presenting `result`,
     /// so a stale search finishing after the tap cannot pop or cover the sheet the
     /// rider just opened.
@@ -460,6 +469,20 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         application.userDataStore.deleteAllRecentMapItems()
         searchInteractor.searchModeObjects(text: query, scope: scope)
     }
+
+    /// As `isConfirmingClearRecents`, for the recent routes.
+    @Published var isConfirmingClearRecentRoutes = false
+
+    func searchInteractorClearRecentRoutes(_ searchInteractor: SearchInteractor) {
+        isConfirmingClearRecentRoutes = true
+    }
+
+    func confirmClearRecentRoutes() {
+        application.userDataStore.deleteAllRecentRoutes()
+        searchInteractor.searchModeObjects(text: query, scope: scope)
+    }
+
+    var offersSearchScopes: Bool { true }
 
     var isVehicleSearchAvailable: Bool {
         application.features.obaco == .running
