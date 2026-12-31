@@ -72,7 +72,7 @@ def collect_source_corpus(root_dir: Path) -> str:
         for path in base.rglob("*"):
             if not path.is_file():
                 continue
-            if ".xcassets" in path.parts or path.suffix not in SOURCE_EXTENSIONS:
+            if any(part.endswith(".xcassets") for part in path.parts) or path.suffix not in SOURCE_EXTENSIONS:
                 continue
             chunks.append(path.read_text(encoding="utf-8", errors="replace"))
     return "\n".join(chunks)
