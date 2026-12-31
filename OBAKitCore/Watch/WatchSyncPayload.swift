@@ -543,7 +543,8 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         encoder.outputFormat = .binary
 
         var selected: [WatchServiceAlert] = []
-        for candidate in candidates.prefix(maxCount) {
+        for candidate in candidates {
+            guard selected.count < maxCount else { break }
             let trial = selected + [candidate]
             if let encoded = try? encoder.encode(trial), encoded.count <= maxTotalBytes {
                 selected = trial
