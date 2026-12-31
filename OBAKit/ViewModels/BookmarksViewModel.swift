@@ -8,8 +8,8 @@
 //
 
 import Foundation
-import Combine
 import CoreLocation
+import Observation
 import OBAKitCore
 
 /// Screen model for the Bookmarks tab.
@@ -17,12 +17,13 @@ import OBAKitCore
 /// Owns the `BookmarkDataLoader`, builds the displayable section list
 /// (`sections`), and tracks collapse state and highlight-on-change flags.
 /// Observed by `BookmarksListView` (SwiftUI) and by the hosting
-/// `BookmarksViewController` (Combine `sink`s for chrome and Live Activities).
+/// `BookmarksViewController` (`observeTracking` and `arrivalUpdates()`).
 /// Contains no UIKit imports.
 ///
 /// Subclasses NSObject to adopt the `BookmarkDataDelegate` protocol.
 @MainActor
-class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
+@Observable
+final class BookmarksViewModel: NSObject, BookmarkDataDelegate {
 
     /// Title of the section for bookmarks that aren't in a group.
     static var ungroupedSectionTitle: String {
@@ -35,24 +36,23 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         OBALoc("bookmarks_controller.other_bookmarks_section.title", value: "Other", comment: "Header of the Bookmarks list section holding bookmarks that aren't in a group, shown below the user's bookmark groups.")
     }
 
-    // MARK: - Published State
+    // MARK: - Observed State
 
     /// Fires each time arrival data is refreshed, after `sections` has been
-    /// rebuilt. The hosting controller listens to push updates into any
-    /// running Live Activities.
-    var didUpdate: AnyPublisher<Void, Never> {
-        didUpdateSubject.eraseToAnyPublisher()
+    /// rebuilt. Consumers listen to push updates into any running Live Activities.
+    func arrivalUpdates() -> AsyncStream<Void> {
+        didUpdateBroadcaster.stream()
     }
-    private let didUpdateSubject = PassthroughSubject<Void, Never>()
+    @ObservationIgnored private let didUpdateBroadcaster = AsyncEventBroadcaster<Void>()
 
     /// The displayable section list, rebuilt by `rebuildSections()` whenever
     /// bookmarks, arrival data, sort preference, or the region change.
-    @Published private(set) var sections: [BookmarkListSection] = []
+    private(set) var sections: [BookmarkListSection] = []
 
     /// IDs of sections the user has collapsed. Persisted under the same
     /// UserDefaults key (and encoding) the legacy `BookmarksViewController`
     /// used, so existing users' collapse state survives the rewrite.
-    @Published private(set) var collapsedSectionIDs: Set<String>
+    private(set) var collapsedSectionIDs: Set<String>
 
     /// Empty-state content, consulted by the view only when `sections` is
     /// empty — which is why there's no bookmark-count check here: bookmarks
@@ -69,23 +69,22 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     /// `true` while the data loader has any per-bookmark fetch in flight.
     /// Drives spinner UI in consumers; transitions are reported by the loader
     /// once per batch boundary (not once per individual fetch).
-    @Published private(set) var isLoading: Bool = false
+    private(set) var isLoading: Bool = false
 
     /// `true` when the user has chosen to sort bookmarks by group (vs. by distance).
-    @Published var sortByGroup: Bool
+    var sortByGroup: Bool
 
     /// Whether the most-recently-completed refresh batch had any failed fetch.
-    /// Read by the VC when `isLoading` transitions to `false` to pick success vs.
-    /// failure haptic feedback. Not `@Published` — it's a direct read, not an observed sink.
-    private(set) var lastRefreshHadError: Bool = false
+    /// Read directly when a batch finishes to pick success vs. failure haptic feedback.
+    @ObservationIgnored private(set) var lastRefreshHadError: Bool = false
 
     // MARK: - Private
 
-    private let application: Application
-    private var dataLoader: BookmarkDataLoader!
+    @ObservationIgnored private let application: Application
+    @ObservationIgnored private var dataLoader: BookmarkDataLoader!
 
     /// Between `start()` and `deactivate()`.
-    private var isOnScreen = false
+    @ObservationIgnored private var isOnScreen = false
 
     private enum UserDefaultsKey: String {
         case sortByGroup = "OBABookmarksController_SortBookmarksByGroup"
@@ -139,6 +138,7 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         application.locationService.removeDelegate(self)
         dataLoader?.cancelUpdates()
         savedRouteDepartures?.stop()
+        didUpdateBroadcaster.finish()
     }
 
     // MARK: - Lifecycle
@@ -197,7 +197,7 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
 
     /// Their next departures. Apart from `sections`, so that loading one doesn't
     /// redraw the other.
-    private(set) var savedRouteDepartures: SavedRouteDepartures!
+    @ObservationIgnored private(set) var savedRouteDepartures: SavedRouteDepartures!
 
     /// They load only while the rider can see them.
     private func updateSavedRoutePolling() {
@@ -370,7 +370,7 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
 
     // MARK: - Arrival departure highlight updates
 
-    private var arrivalDepartureTimes = ArrivalDepartureTimes()
+    @ObservationIgnored private var arrivalDepartureTimes = ArrivalDepartureTimes()
 
     /// Used to determine if a departure's badge should 'flash' when next rendered,
     /// indicating the departure time for the `ArrivalDeparture` object has changed.
@@ -401,14 +401,14 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         MainActor.assumeIsolated {
             rebuildSections()
             savedRouteDepartures.takeBookmarkDepartures()
-            didUpdateSubject.send()
+            didUpdateBroadcaster.send(())
         }
     }
 
     nonisolated func dataLoader(_ dataLoader: BookmarkDataLoader, isLoadingChanged isLoading: Bool) {
         MainActor.assumeIsolated {
-            // Capture the batch's error state before flipping `isLoading`, so the VC's
-            // `$isLoading` sink reads an up-to-date `lastRefreshHadError` when it fires.
+            // Capture the batch's error state before flipping `isLoading`, so observers
+            // of `isLoading` read an up-to-date `lastRefreshHadError` when notified.
             if !isLoading {
                 self.lastRefreshHadError = dataLoader.lastBatchHadError
                 refreshStopBookmarkRows()

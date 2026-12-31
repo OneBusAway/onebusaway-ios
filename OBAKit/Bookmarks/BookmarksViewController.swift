@@ -9,7 +9,6 @@
 
 import UIKit
 import SwiftUI
-import Combine
 import OBAKitCore
 import WidgetKit
 import ActivityKit
@@ -28,7 +27,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
 
     let application: Application
     let viewModel: BookmarksViewModel
-    private var cancellables = Set<AnyCancellable>()
+    private var observationTasks: [Task<Void, Never>] = []
 
     private lazy var dataLoadFeedbackGenerator = DataLoadFeedbackGenerator(application: application)
     private lazy var bookmarkActions = BookmarkActions(application: application)
@@ -59,6 +58,12 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
     @available(*, unavailable)
     @MainActor required dynamic init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    isolated deinit {
+        for task in observationTasks {
+            task.cancel()
+        }
     }
 
     // MARK: - UIViewController
@@ -258,32 +263,36 @@ private extension BookmarksViewController {
     func bindViewModel() {
         // Per-bookmark fetch completions: the view model has already rebuilt
         // its sections; push the fresh data into any running Live Activities.
-        viewModel.didUpdate
-            .sink { [weak self] _ in
-                self?.updateRunningLiveActivities()
+        let arrivalUpdates = viewModel.arrivalUpdates()
+        observationTasks.append(Task { [weak self] in
+            for await _ in arrivalUpdates {
+                guard let self, !Task.isCancelled else { break }
+                self.updateRunningLiveActivities()
             }
-            .store(in: &cancellables)
+        })
 
         // Batch-boundary signal: reload the widget timeline once per completed
         // batch rather than once per per-bookmark fetch. (The user-pull haptic
         // lives in the navigation handler's `refresh` closure, which only runs
         // for explicit pulls.)
-        viewModel.$isLoading
-            .filter { !$0 }
-            .sink { [weak self] _ in
-                self?.reloadWidget()
+        observationTasks.append(observeTracking(
+            appliesInitial: false,
+            track: { [weak self] in self?.viewModel.isLoading },
+            apply: { [weak self] isLoading in
+                guard let self, isLoading == false else { return }
+                self.reloadWidget()
             }
-            .store(in: &cancellables)
+        ))
 
         // Keep the Sort menu's checkmarks in sync with the preference.
-        // `@Published` emits in `willSet`, so pass the emitted value rather
-        // than re-reading `viewModel.sortByGroup` (still the previous value).
-        viewModel.$sortByGroup
-            .dropFirst()
-            .sink { [weak self] sortByGroup in
-                self?.rebuildSortMenu(sortByGroup: sortByGroup)
+        observationTasks.append(observeTracking(
+            appliesInitial: false,
+            track: { [weak self] in self?.viewModel.sortByGroup },
+            apply: { [weak self] sortByGroup in
+                guard let self, let sortByGroup else { return }
+                self.rebuildSortMenu(sortByGroup: sortByGroup)
             }
-            .store(in: &cancellables)
+        ))
     }
 }
 

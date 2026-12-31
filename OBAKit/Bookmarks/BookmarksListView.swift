@@ -60,7 +60,7 @@ struct BookmarksRootView: View {
 /// The Bookmarks tab: collapsible group sections of trip-bookmark cards and
 /// whole-stop bookmark rows, then the rider's saved routes.
 struct BookmarksListView: View {
-    @ObservedObject var viewModel: BookmarksViewModel
+    let viewModel: BookmarksViewModel
     let navigation: BookmarksNavigationHandler
 
     /// Where this list is being shown. The two surfaces differ in chrome, not

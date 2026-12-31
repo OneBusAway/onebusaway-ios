@@ -50,7 +50,7 @@ final class BookmarksViewControllerTests: OBATestCase {
     }
 
     @Test @MainActor
-    func `Sort menu checkmarks stay in sync after toggling sort order`() throws {
+    func `Sort menu checkmarks stay in sync after toggling sort order`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader)
         let controller = BookmarksViewController(application: app)
@@ -62,19 +62,21 @@ final class BookmarksViewControllerTests: OBATestCase {
 
         controller.viewModel.updateSortType(byGroup: false)
 
+        await poll(until: { (try? self.sortMenuActions(for: controller).distance.state) == .on }, "Sort menu did not switch to distance")
         let afterDistance = try sortMenuActions(for: controller)
         #expect(afterDistance.group.state == .off)
         #expect(afterDistance.distance.state == .on)
 
         controller.viewModel.updateSortType(byGroup: true)
 
+        await poll(until: { (try? self.sortMenuActions(for: controller).group.state) == .on }, "Sort menu did not switch back to group")
         let afterGroup = try sortMenuActions(for: controller)
         #expect(afterGroup.group.state == .on)
         #expect(afterGroup.distance.state == .off)
     }
 
     @Test @MainActor
-    func `Sort menu reflects initial distance preference and updates on toggle`() throws {
+    func `Sort menu reflects initial distance preference and updates on toggle`() async throws {
         userDefaults.set(false, forKey: sortByGroupKey)
 
         let dataLoader = MockDataLoader(testName: name)
@@ -88,8 +90,44 @@ final class BookmarksViewControllerTests: OBATestCase {
 
         controller.viewModel.updateSortType(byGroup: true)
 
+        await poll(until: { (try? self.sortMenuActions(for: controller).group.state) == .on }, "Sort menu did not switch to group")
         let afterGroup = try sortMenuActions(for: controller)
         #expect(afterGroup.group.state == .on)
         #expect(afterGroup.distance.state == .off)
+    }
+
+    @Test @MainActor
+    func `Completed refresh batch reloads widget timelines without reloading on load`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
+        let bookmark = try #require(Bookmark(
+            name: "Route 49",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            arrivalDeparture: arrivalDep
+        ))
+        app.userDataStore.add(bookmark, to: nil)
+        dataLoader.mock(
+            data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json")
+        ) { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false }
+        // Drain reloads triggered by application/bookmark setup before spying on the controller.
+        await drainMainActor()
+
+        let originalReloadKind = BookmarkWidgetRefresher.defaultReloadKind
+        var reloadedKinds: [String] = []
+        BookmarkWidgetRefresher.defaultReloadKind = { reloadedKinds.append($0) }
+        defer { BookmarkWidgetRefresher.defaultReloadKind = originalReloadKind }
+
+        let controller = BookmarksViewController(application: app)
+        controller.loadViewIfNeeded()
+        await drainMainActor()
+        #expect(reloadedKinds.isEmpty)
+
+        await controller.viewModel.refreshAndWait()
+        await poll(until: { reloadedKinds == WidgetKinds.timelineKinds }, "Widget timelines did not reload after batch completed")
     }
 }
