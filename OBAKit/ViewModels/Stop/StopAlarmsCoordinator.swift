@@ -130,6 +130,11 @@ final class StopAlarmsCoordinator {
         alarmsByDepartureID[arrivalDeparture.id]
     }
 
+    /// Whether a cancellation request for this departure has not settled yet.
+    func isCancelInFlight(for arrivalDeparture: ArrivalDeparture) -> Bool {
+        alarmCancelsInFlight.contains(arrivalDeparture.id)
+    }
+
     /// Minutes-before-departure for a persisted alarm, derived from its dates.
     func alarmLeadTimeMinutes(_ alarm: Alarm) -> Int {
         guard let tripDate = alarm.tripDate, let alarmDate = alarm.alarmDate else {

@@ -1261,7 +1261,7 @@ final class StopViewModelTests: OBATestCase {
     }
 
     @Test(.timeLimit(.minutes(1))) @MainActor
-    func `Toggling while alarm cancel is in flight does not create a replacement alarm`() async throws {
+    func `Setting an alarm while a cancel is in flight does not create a replacement alarm`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         let alarmPosts = SendableBox(0)
         let alarmID = "alarm-cancel-race-\(UUID().uuidString)"
@@ -1301,13 +1301,15 @@ final class StopViewModelTests: OBATestCase {
 
         let cancelTask = Task { await coordinator.cancelAlarm(for: departure) }
         await gate.waitForRequest()
+        #expect(coordinator.isCancelInFlight(for: departure))
 
-        // Double-tap while DELETE is in flight must not POST a new alarm that would be orphaned.
-        await coordinator.toggleAlarm(for: departure)
+        // Overlapping setAlarm while DELETE is in flight must not POST a replacement alarm.
+        await coordinator.setAlarm(for: departure, leadTimeMinutes: 5)
         #expect(alarmPosts.value == 0)
 
         gate.releaseRequest()
         #expect(await cancelTask.value == true)
+        #expect(!coordinator.isCancelInFlight(for: departure))
         #expect(coordinator.alarm(for: departure) == nil)
         #expect(app.userDataStore.alarms.isEmpty)
     }
