@@ -43,14 +43,17 @@ enum HTMLText {
 
     private static let attributes = "(?:\\s(?:\"[^\"]*\"|'[^']*'|[^\"'<>])*)?"
 
-    /// A link to a web page, up to its label.
-    private static let webLink = "(?s)<a\\s[^<>]*?href=([\"'])(https?://[^\"'<>]+)\\1[^<>]*>"
+    /// A link to a web page, up to its label. Without quotes, the address ends at a
+    /// space or at the end of the tag. The first address is the only one tried, so
+    /// that a tag with many of them is read once.
+    private static let webLink = "(?s)(?><a(?=\\s[^<>]*>)[^<>]*?\\shref\\s*=\\s*([\"']?)"
+        + "(https?://[^\\s\"'<>][^\"'<>]*?)\\1(?:(?<=[\"'])|(?=[\\s>]))[^<>]*>)"
 
     /// What each kind of tag becomes, in the order the replacements are made.
     private static let tagReplacements: [(pattern: String, replacement: String)] = [
         // Never meant to be read.
         ("(?s)<!--(?:(?!<!--).)*?-->|<!\\[CDATA\\[|\\]\\]>|<!DOCTYPE[^<>]*>", ""),
-        ("(?s)<(script|style)\(attributes)>(?:(?!<\\1).)*?</\\1\\s*>", ""),
+        ("(?s)<(script|style)\(attributes)>(?:(?!<\\1[\\s>]).)*?</\\1\\s*>", ""),
         // A link keeps its address, once if the address is also its label.
         ("\(webLink)\\s*\\2\\s*</a\\s*>", "$2"),
         ("\(webLink)((?:(?!<a\\s).)*?)</a\\s*>", "$3 ($2)"),
@@ -82,10 +85,19 @@ enum HTMLText {
 
     // MARK: - Entities
 
-    static func decodingEntities(in text: String) -> String {
-        guard text.contains("&") else { return text }
+    /// The names of the characters U+00A1 to U+00FF, in order: the accented letters
+    /// and the punctuation of Spanish, French and other Western European languages.
+    private static let latin1Names = """
+        iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr \
+        deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest \
+        Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml \
+        ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig \
+        agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml \
+        eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml
+        """
 
-        let namedEntities: [Substring: String] = [
+    private static let namedEntities: [Substring: String] = {
+        var entities: [Substring: String] = [
             "amp": "&",
             "lt": "<",
             "gt": ">",
@@ -101,6 +113,14 @@ enum HTMLText {
             "ldquo": "“",
             "rdquo": "”"
         ]
+        for (name, codePoint) in zip(latin1Names.split(separator: " "), UInt8(0xA1)...UInt8.max) {
+            entities[name] = String(UnicodeScalar(codePoint))
+        }
+        return entities
+    }()
+
+    static func decodingEntities(in text: String) -> String {
+        guard text.contains("&") else { return text }
 
         var result = ""
         result.reserveCapacity(text.count)

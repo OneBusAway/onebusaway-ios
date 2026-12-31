@@ -36,6 +36,11 @@ struct HTMLTextTests {
     @Test(arguments: [
         ("See <a class=\"x\" href=\"https://example.com/a?b=1&amp;c=2\" target='_blank'>the <b>notice</b></a>.", "See the notice (https://example.com/a?b=1&c=2)."),
         ("See <a href='https://example.com/a'>https://example.com/a</a>.", "See https://example.com/a."),
+        ("See <a target=_blank href = https://example.com/a>the notice</a>.", "See the notice (https://example.com/a)."),
+        ("See <a href=https://example.com/a target=_blank>the notice</a>.", "See the notice (https://example.com/a)."),
+        ("See <a href=\"https://example.com/my map.pdf\"class=\"x\">the map</a>.", "See the map (https://example.com/my map.pdf)."),
+        ("See <a data-href=\"https://example.com/old\" href=\"https://example.com/a\">the notice</a>.", "See the notice (https://example.com/a)."),
+        ("See <a href=\"https://example.com/a\" title=\"not href=https://example.com/b\">the notice</a>.", "See the notice (https://example.com/a)."),
         ("Call <a href=\"tel:5551234\">555-1234</a>", "Call 555-1234"),
         ("Tap <a href=\"javascript:alert(1)\">here</a>", "Tap here")
     ])
@@ -43,14 +48,34 @@ struct HTMLTextTests {
         #expect(HTMLText.plainText(from: html) == expected)
     }
 
+    @Test func `A link with thousands of addresses keeps the first, without a long wait`() {
+        let addresses = (1...4_000).map { "href=\"https://example.com/\($0)\"" }.joined(separator: " ")
+        let duration = ContinuousClock().measure {
+            #expect(HTMLText.plainText(from: "<a \(addresses)>notice</a>") == "notice (https://example.com/1)")
+            #expect(HTMLText.plainText(from: "<a \(addresses)>notice") == "notice")
+            #expect(HTMLText.plainText(from: "<a \(addresses)") == "<a \(addresses)")
+        }
+        #expect(duration < .seconds(5))
+    }
+
     @Test func `Scripts, styles and comments are dropped with what is in them`() {
-        let html = "<style>p { color: red }</style><!-- draft --><script>steal(document.cookie)</script>Detour<img src=x onerror=\"f('>')\">"
+        let html = "<style>p { color: red }</style><!-- draft --><script>steal(\"<scripture\", document.cookie)</script>Detour<img src=x onerror=\"f('>')\">"
         #expect(HTMLText.plainText(from: html) == "Detour")
     }
 
     @Test func `Entities are decoded after the tags are gone`() {
         #expect(HTMLText.plainText(from: "5th &amp; Pine&nbsp;&#8212; walk &lt;b&gt;") == "5th & Pine — walk <b>")
         #expect(HTMLText.singleLine(from: "5th &amp; Pine") == "5th & Pine")
+    }
+
+    @Test func `Accented letters and Spanish punctuation are decoded by name`() {
+        let html = "&iexcl;Atenci&oacute;n! &iquest;Ma&ntilde;ana? &Aacute;rea de la Estaci&oacute;n, 5&ordf; Av."
+        #expect(HTMLText.plainText(from: html) == "¡Atención! ¿Mañana? Área de la Estación, 5ª Av.")
+        #expect(HTMLText.singleLine(from: "Cr&egrave;me br&ucirc;l&eacute;e, stra&szlig;e, &yuml;") == "Crème brûlée, straße, ÿ")
+    }
+
+    @Test func `A name that isn't an entity is left as it was`() {
+        #expect(HTMLText.plainText(from: "&EACUTE; &foo; R&D; 5th & Pine; ok") == "&EACUTE; &foo; R&D; 5th & Pine; ok")
     }
 
     @Test(arguments: [
