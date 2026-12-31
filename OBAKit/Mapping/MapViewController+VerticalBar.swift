@@ -14,7 +14,7 @@ import UIKit
 /// controller's toolbar, which the system stacks above the tab bar.
 extension MapViewController {
     var presentsBarsVertically: Bool {
-        traitCollection.presentsBarsVertically
+        presentsBarsVerticallyOverride ?? traitCollection.presentsBarsVertically
     }
 
     func observeVerticalBarEdge() {

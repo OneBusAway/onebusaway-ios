@@ -66,6 +66,10 @@ class TipPresenter: NSObject, UIPopoverPresentationControllerDelegate {
         self.tip = tip
     }
 
+    isolated deinit {
+        tipObservationTask?.cancel()
+    }
+
     /// You must call this from `UIViewController.viewWillDisappear()`.
     func stop() {
         tipObservationTask?.cancel()
@@ -91,8 +95,29 @@ class TipPresenter: NSObject, UIPopoverPresentationControllerDelegate {
     ///   - animated: Whether the popover animates in and out.
     func showIfNeeded(
         in presenter: UIViewController,
-        sourceItem: (any UIPopoverPresentationControllerSourceItem),
+        sourceItem: any UIPopoverPresentationControllerSourceItem,
         sourceRect: CGRect? = nil,
+        animated: Bool = true
+    ) {
+        var rectProvider: (@MainActor () -> CGRect?)?
+        if let sourceRect {
+            rectProvider = { sourceRect }
+        }
+        showIfNeeded(
+            in: presenter,
+            sourceItem: { [weak sourceItem] in sourceItem },
+            sourceRect: rectProvider,
+            animated: animated
+        )
+    }
+
+    /// Presents the tip from `presenter`, resolving the anchor item when TipKit
+    /// asks to display so layout changes (such as horizontal/vertical bar switches)
+    /// never point a popover at a detached control.
+    func showIfNeeded(
+        in presenter: UIViewController,
+        sourceItem: @escaping @MainActor () -> (any UIPopoverPresentationControllerSourceItem)?,
+        sourceRect: (@MainActor () -> CGRect?)? = nil,
         animated: Bool = true
     ) {
         // An invalidated tip can only ever report `false`, so subscribing again
@@ -102,30 +127,19 @@ class TipPresenter: NSObject, UIPopoverPresentationControllerDelegate {
 
         guard tipObservationTask == nil else { return }
 
-        tipObservationTask = Task { @MainActor [weak presenter] in
+        tipObservationTask = Task { @MainActor [weak self, weak presenter] in
+            guard let tip = self?.tip else { return }
             for await shouldDisplay in tip.shouldDisplayUpdates {
-                guard let presenter else { return }
+                guard let self, let presenter else { return }
 
                 if shouldDisplay {
-                    // Nothing may be presented already: a tip popover that lands
-                    // on top of a stop sheet or another tip either fails outright
-                    // or steals the screen from something the rider asked for.
-                    guard tipViewController == nil, presenter.presentedViewController == nil else { continue }
-
-                    let hostingController = TipHostingViewController(tip: tip)
-                    hostingController.modalPresentationStyle = .popover
-
-                    // Configure popover presentation controller
-                    if let popover = hostingController.popoverPresentationController {
-                        popover.sourceItem = sourceItem
-                        if let sourceRect {
-                            popover.sourceRect = sourceRect
-                        }
-                        popover.delegate = self
-                    }
-
-                    presenter.present(hostingController, animated: animated)
-                    tipViewController = hostingController
+                    guard let item = sourceItem() else { continue }
+                    _ = presentIfAnchorable(
+                        in: presenter,
+                        sourceItem: item,
+                        sourceRect: sourceRect?(),
+                        animated: animated
+                    )
                 }
                 else if let tipViewController {
                     // Only ever dismiss the controller *this* presenter put up.
@@ -138,6 +152,99 @@ class TipPresenter: NSObject, UIPopoverPresentationControllerDelegate {
                 }
             }
         }
+    }
+
+    @discardableResult
+    func presentIfAnchorable(
+        in presenter: UIViewController,
+        sourceItem: any UIPopoverPresentationControllerSourceItem,
+        sourceRect: CGRect? = nil,
+        animated: Bool = true
+    ) -> Bool {
+        // Nothing may be presented already, and both the presenter and the
+        // anchor must belong to a live, visible window hierarchy: UIKit asserts
+        // on a detached presenter and throws `NSGenericException` if a
+        // `UIBarButtonItem` anchor is not installed in a bar.
+        guard tipViewController == nil,
+              Self.canPresentPopover(from: presenter),
+              Self.isAnchorable(sourceItem, in: presenter) else {
+            return false
+        }
+
+        let hostingController = TipHostingViewController(tip: tip)
+        hostingController.modalPresentationStyle = .popover
+
+        if let popover = hostingController.popoverPresentationController {
+            popover.sourceItem = sourceItem
+            if let sourceRect {
+                popover.sourceRect = sourceRect
+            }
+            popover.delegate = self
+        }
+
+        presenter.present(hostingController, animated: animated)
+        tipViewController = hostingController
+        return true
+    }
+
+    static func canPresentPopover(from presenter: UIViewController) -> Bool {
+        guard let window = presenter.viewIfLoaded?.window,
+              !window.isHidden,
+              presenter.presentedViewController == nil,
+              !presenter.isBeingDismissed,
+              !presenter.isMovingFromParent else {
+            return false
+        }
+
+        var ancestor = presenter
+        while let parent = ancestor.parent {
+            ancestor = parent
+        }
+        return ancestor === window.rootViewController || ancestor.presentingViewController != nil
+    }
+
+    static func isAnchorable(
+        _ sourceItem: any UIPopoverPresentationControllerSourceItem,
+        in presenter: UIViewController
+    ) -> Bool {
+        guard let presenterView = presenter.viewIfLoaded,
+              let window = presenterView.window,
+              !window.isHidden else {
+            return false
+        }
+
+        if let view = sourceItem as? UIView {
+            return isVisible(view, in: window)
+        }
+
+        if let guide = sourceItem as? UILayoutGuide {
+            guard let owner = guide.owningView else { return false }
+            return isVisible(owner, in: window)
+        }
+
+        if let barButtonItem = sourceItem as? UIBarButtonItem, barButtonItem.isHidden {
+            return false
+        }
+
+        guard let frame = sourceItem.frame(in: presenterView) else {
+            return false
+        }
+        return !frame.isNull && !frame.isInfinite && !frame.isEmpty
+    }
+
+    private static func isVisible(_ view: UIView, in window: UIWindow) -> Bool {
+        guard view.window === window else { return false }
+        var current: UIView? = view
+        while let candidate = current {
+            if candidate.isHidden {
+                return false
+            }
+            if candidate === window {
+                return true
+            }
+            current = candidate.superview
+        }
+        return false
     }
 
     /// Ensures that the tip is presented in an appropriate style on an iPhone.
