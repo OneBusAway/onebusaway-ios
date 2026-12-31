@@ -592,7 +592,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             with: " ",
             options: .regularExpression
         )
-        let decoded = decodeHTMLEntities(stripped)
+        let decoded = HTMLText.decodingEntities(in: stripped)
         let collapsed = decoded
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
@@ -600,65 +600,6 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         guard collapsed.count > maxLength else { return collapsed }
         let endIndex = collapsed.index(collapsed.startIndex, offsetBy: max(1, maxLength - 1))
         return String(collapsed[..<endIndex]).trimmingCharacters(in: .whitespaces) + "…"
-    }
-
-    private nonisolated static func decodeHTMLEntities(_ text: String) -> String {
-        guard text.contains("&") else { return text }
-
-        let namedEntities: [Substring: String] = [
-            "amp": "&",
-            "lt": "<",
-            "gt": ">",
-            "quot": "\"",
-            "apos": "'",
-            "nbsp": " ",
-            "ndash": "–",
-            "mdash": "—",
-            "hellip": "…",
-            "bull": "•",
-            "lsquo": "‘",
-            "rsquo": "’",
-            "ldquo": "“",
-            "rdquo": "”"
-        ]
-
-        var result = ""
-        result.reserveCapacity(text.count)
-        var cursor = text.startIndex
-
-        while let ampIndex = text[cursor...].firstIndex(of: "&") {
-            result.append(contentsOf: text[cursor..<ampIndex])
-
-            let searchStart = text.index(after: ampIndex)
-            let searchEnd = text.index(ampIndex, offsetBy: 12, limitedBy: text.endIndex) ?? text.endIndex
-            if let semiIndex = text[searchStart..<searchEnd].firstIndex(of: ";") {
-                let entity = text[searchStart..<semiIndex]
-                if let replacement = namedEntities[entity] {
-                    result.append(replacement)
-                    cursor = text.index(after: semiIndex)
-                    continue
-                }
-                if entity.hasPrefix("#") {
-                    let digits = entity.dropFirst()
-                    let scalarValue: UInt32? = if digits.hasPrefix("x") || digits.hasPrefix("X") {
-                        UInt32(digits.dropFirst(), radix: 16)
-                    } else {
-                        UInt32(digits, radix: 10)
-                    }
-                    if let scalarValue, scalarValue > 0, let scalar = UnicodeScalar(scalarValue) {
-                        result.append(Character(scalar))
-                        cursor = text.index(after: semiIndex)
-                        continue
-                    }
-                }
-            }
-
-            result.append("&")
-            cursor = searchStart
-        }
-
-        result.append(contentsOf: text[cursor...])
-        return result
     }
 }
 

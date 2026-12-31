@@ -107,6 +107,25 @@ final class ServiceAlertTests: OBATestCase {
         #expect(alert.consequences.count == 0)
     }
     
+    /// The alert from #3145.
+    @Test func `An alert's HTML never reaches the rider`() throws {
+        let alert = try Fixtures.dictionaryToModel(type: ServiceAlert.self, dictionary: [
+            "id": "html_alert",
+            "creationTime": 1000000000,
+            "reason": "OTHER",
+            "severity": "INFO",
+            "summary": ["lang": "en", "value": "Reduced Service<br />on Route 929"],
+            "description": ["lang": "en", "value": "We apologize in advance for the inconvenience:<br /><br />Entire trip(s) departing from 12th & Imperial Transit Center: 6:42a"],
+            "activeWindows": [],
+            "publicationWindows": [],
+            "allAffects": [],
+            "consequences": []
+        ])
+
+        #expect(alert.title(forLocale: .current) == "Reduced Service on Route 929")
+        #expect(alert.body(forLocale: .current) == "We apologize in advance for the inconvenience:\n\nEntire trip(s) departing from 12th & Imperial Transit Center: 6:42a\r\n\r\n")
+    }
+
     @Test func `Time window decoding`() {
         let timeWindowData: [String: Any] = [
             "from": 1234567890,

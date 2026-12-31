@@ -9,10 +9,11 @@ import Foundation
 
 /// Wraps `AgencyAlert` and `ServiceAlert` into a common view model for displaying alert details in-app.
 public protocol TransitAlertViewModel {
-    /// The closest matching localized title text for the specified `Locale`.
+    /// The closest matching localized title for the specified `Locale`, as plain text.
     func title(forLocale locale: Locale) -> String?
 
-    /// The closest matching localized body text describing the alert in full detail for the specified `Locale`.
+    /// The closest matching localized body describing the alert in full detail for the specified `Locale`,
+    /// as plain text.
     func body(forLocale locale: Locale) -> String?
 
     /// The closest matching localized URL for the specified `Locale`.
@@ -43,14 +44,14 @@ extension AgencyAlert: TransitAlertViewModel {}
 
 extension ServiceAlert: TransitAlertViewModel {
     public func title(forLocale locale: Locale) -> String? {
-        return summary?.value
+        return summary.flatMap { HTMLText.singleLine(from: $0.value) }
     }
 
     public func body(forLocale locale: Locale) -> String? {
         var body = ""
 
-        if let situationDescription = situationDescription {
-            body = "\(situationDescription.value)\r\n\r\n"
+        if let description = situationDescription.flatMap({ HTMLText.plainText(from: $0.value) }) {
+            body = "\(description)\r\n\r\n"
         }
 
         if affectedAgencies.count > 0 {

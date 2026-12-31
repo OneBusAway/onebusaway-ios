@@ -162,6 +162,13 @@ struct TransitAlertNativeContentTests {
         #expect(urls.contains(URL(string: "http://transit.example.org")!))
     }
 
+    /// How `HTMLText` writes a link it found in an alert's HTML.
+    @Test
+    func `An address in parentheses links without the parentheses`() {
+        let attributed = makeAttributedBody("See the map (https://example.com/929).")
+        #expect(linkURLs(in: attributed) == [URL(string: "https://example.com/929")!])
+    }
+
     @Test
     func `Links are underlined so they read without color`() {
         let attributed = makeAttributedBody("Visit https://transit.example.org today")
