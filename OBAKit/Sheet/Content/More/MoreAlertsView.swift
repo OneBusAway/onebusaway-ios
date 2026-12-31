@@ -160,6 +160,10 @@ struct MoreAlertsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isHeader)
+        // The chevron is the only visible cue and it is hidden from VoiceOver.
+        .accessibilityValue(isCollapsed
+            ? OBALoc("stop_page.grouped.a11y_collapsed", value: "collapsed", comment: "VoiceOver value of a collapsible header or grouped route card whose contents are hidden.")
+            : OBALoc("stop_page.grouped.a11y_expanded", value: "expanded", comment: "VoiceOver value of a collapsible header or grouped route card whose contents are showing."))
     }
 
     /// On the classic tabs a row opens the alert through the host, and its
@@ -226,6 +230,11 @@ struct MoreAlertsView: View {
                 }
             }
         }
+        // The filled icon is the only sign an alert is unread, and it is hidden.
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(isUnread
+            ? OBALoc("agency_alerts_controller.a11y_unread", value: "Unread", comment: "VoiceOver value of a service alert row the rider has not opened yet. Sighted riders see a filled icon.")
+            : "")
     }
 
     @ViewBuilder
