@@ -187,9 +187,18 @@ public final class ProximityAlertManager: NSObject, LocationServiceDelegate {
         userDataStore.proximityAlerts
     }
 
-    /// The unexpired alert set on `stopID`, if there is one.
+    /// The unexpired alert set on `stopID` in the current region, if there is one.
+    ///
+    /// Regions number their stops independently, so the same ID can be a different
+    /// stop elsewhere. An alert stored before it carried a region matches in any
+    /// of them, as does every alert while no region is known.
     public func activeAlert(for stopID: StopID) -> ProximityAlert? {
-        userDataStore.proximityAlerts.first { $0.stopID == stopID && !$0.isExpired }
+        let currentRegionID = regionIDProvider()
+        return userDataStore.proximityAlerts.first { alert in
+            guard alert.stopID == stopID, !alert.isExpired else { return false }
+            guard let currentRegionID, let alertRegionID = alert.regionID else { return true }
+            return alertRegionID == currentRegionID
+        }
     }
 
     // MARK: - Authorization
