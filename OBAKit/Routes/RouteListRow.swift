@@ -13,13 +13,15 @@ import SwiftUI
 /// A route as one list row: a badge in the route's colours, its name, and a line
 /// saying where it goes. Picking it shows only that route on the map.
 ///
-/// Shared by Routes on Map and an agency's route list.
+/// Shared by Routes on Map, an agency's route list and the saved routes.
 struct RouteListRow: View {
 
     static let badgeSize: CGFloat = 36
 
     let route: Route
     let subtitle: String?
+    /// A saved route's next departures, whose lines replace the subtitle.
+    var departures: SavedRouteContent?
     let action: () -> Void
 
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
@@ -27,16 +29,21 @@ struct RouteListRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(alignment: hasLines ? .top : .center, spacing: 12) {
                 badge
                 VStack(alignment: .leading, spacing: 2) {
                     Text(route.displayName)
                         .font(.body)
                         .foregroundStyle(.primary)
-                    if let subtitle {
+                    if let subtitle, !hasLines {
                         Text(subtitle)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                    }
+                    if let departures {
+                        // Read as the row's value, in words.
+                        SavedRouteLines(content: departures)
+                            .accessibilityHidden(true)
                     }
                 }
             }
@@ -45,9 +52,11 @@ struct RouteListRow: View {
         // and `.secondary` above resolve against it — faint green text.
         .tint(.primary)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(Self.spokenMode(for: route) ?? "")
+        .accessibilityValue([Self.spokenMode(for: route), departures?.spokenText].compactMap { $0 }.joined(separator: ". "))
         .accessibilityHint(Strings.routesOnMapRowHint)
     }
+
+    private var hasLines: Bool { departures?.lines.isEmpty == false }
 
     // MARK: - Badge
 

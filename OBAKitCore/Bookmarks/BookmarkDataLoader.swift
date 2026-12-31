@@ -389,12 +389,12 @@ public class BookmarkDataLoader: NSObject {
     /// bookmarks loaded anything; the rest wait their turn, so a rider with
     /// dozens of saved stops on an older phone (#497) doesn't start dozens of
     /// requests together. A turn lasts until the stop's timetable is saved.
-    nonisolated static let savedStopLoadLimit = 4
+    public nonisolated static let savedStopLoadLimit = 4
 
     /// `loader`'s results for `atOnce` and `inTurn` as one stream: every stop
     /// in `atOnce` starts straight away, and `inTurn` at most `limit` at a
     /// time, each holding its turn until its own stream ends.
-    nonisolated static func arrivals(
+    public nonisolated static func arrivals(
         atOnce: [BookmarkArrivalsRequest],
         inTurn: [BookmarkArrivalsRequest],
         limit: Int,
