@@ -11,8 +11,8 @@ import Foundation
 
 public extension Notification.Name {
     /// Posted by a `UserDataStore` whenever a saved route is added, updated, or
-    /// deleted. Not `.bookmarksDidChange`: its observers (the widget, the watch,
-    /// Spotlight) don't show saved routes.
+    /// deleted. Not `.bookmarksDidChange`: some of its observers (the widget, the
+    /// watch) don't show saved routes.
     static let savedRoutesDidChange = Notification.Name("UserDataStore.savedRoutesDidChange")
 }
 
@@ -39,26 +39,8 @@ public protocol SavedRoutesStoreProtocol: NSObjectProtocol {
 
 extension UserDefaultsStore {
 
-    /// One element of the stored list, `nil` when it can't be read.
-    ///
-    /// Decoding `[SavedRoute]` whole would lose every route to a single bad one,
-    /// for good once the next change is written.
-    private struct StoredEntry: Decodable {
-        let savedRoute: SavedRoute?
-
-        init(from decoder: Decoder) throws {
-            do {
-                savedRoute = try SavedRoute(from: decoder)
-            } catch {
-                Logger.error("Skipping a saved route that can't be read: \(error)")
-                savedRoute = nil
-            }
-        }
-    }
-
     public var savedRoutes: [SavedRoute] {
-        let entries = decodeUserDefaultsObjects(type: [StoredEntry].self, key: UserDefaultsKeys.savedRoutes) ?? []
-        return entries.compactMap(\.savedRoute)
+        decodeReadableElements(of: SavedRoute.self, key: UserDefaultsKeys.savedRoutes)
     }
 
     @discardableResult

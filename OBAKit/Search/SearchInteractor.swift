@@ -67,6 +67,10 @@ enum SearchScope: String, CaseIterable, Identifiable, Hashable {
         self == .all || self == .stops
     }
 
+    var includesRoutes: Bool {
+        self == .all || self == .routes
+    }
+
     var includesPlaces: Bool {
         self == .all || self == .places
     }
@@ -76,8 +80,14 @@ protocol SearchDelegate: NSObjectProtocol {
     func performSearch(request: SearchRequest)
     func showMapItem(_ mapItem: MKMapItem)
     func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop)
+    func searchInteractor(_ searchInteractor: SearchInteractor, showRoute destination: RouteDestination)
     func searchInteractorClearRecentSearches(_ searchInteractor: SearchInteractor)
+    func searchInteractorClearRecentRoutes(_ searchInteractor: SearchInteractor)
     var isVehicleSearchAvailable: Bool { get }
+
+    /// Whether the rider can pick a `SearchScope`. Without scope tags the one
+    /// empty page lists the routes too, which otherwise only `.routes` does.
+    var offersSearchScopes: Bool { get }
 }
 
 /// This class is responsible for building all of the data objects that power the search experience without actually creating the UI.
@@ -98,9 +108,10 @@ class SearchInteractor: NSObject {
 
     // MARK: - Properties
 
-    private let application: Application
+    let application: Application
     private let userDataStore: UserDataStore
     weak var delegate: SearchDelegate?
+    @ObservationIgnored private var bookmarkedRoutesObservation: Task<Void, Never>?
 
     private var isUpdatingSections = false
 
@@ -184,10 +195,22 @@ class SearchInteractor: NSObject {
                 limit: limit
             )
         }
+
+        super.init()
+
+        // The rider can delete a route on another tab while this list is up.
+        let savedRoutes = application.savedRoutes
+        bookmarkedRoutesObservation = observeTracking(appliesInitial: false) {
+            savedRoutes.routes
+        } apply: { [weak self] _ in
+            guard let self else { return }
+            searchModeObjects(text: lastQuery, scope: lastScope)
+        }
     }
 
     // MARK: - Deinit
     isolated deinit {
+        bookmarkedRoutesObservation?.cancel()
         debounceTimer?.invalidate()
         localSearch?.cancel()
         cachedStopLookupTask?.cancel()
@@ -214,6 +237,12 @@ class SearchInteractor: NSObject {
             quickSearchSection(searchText: lastQuery, scope: scope)
         ]
 
+        // Before the stops: a route matches from the start of its number, so few
+        // do, while "44" can match twenty stops and push the route off screen.
+        if scope.includesRoutes {
+            newSections += routeSections(searchText: lastQuery) as [SearchListSection?]
+        }
+
         if scope.includesStops {
             newSections.append(buildRecentStopsSection(searchText: lastQuery))
             newSections.append(buildBookmarksSection(searchText: lastQuery))
@@ -234,7 +263,10 @@ class SearchInteractor: NSObject {
 
     private func emptyQuerySections(for scope: SearchScope) -> [SearchListSection] {
         switch scope {
-        case .all, .places:
+        case .all:
+            let routes = delegate?.offersSearchScopes == false ? routeSections(searchText: "") : []
+            return [buildRecentMapItemsSection()].compactMap { $0 } + routes
+        case .places:
             return [buildRecentMapItemsSection()].compactMap { $0 }
         case .stops:
             return [
@@ -242,7 +274,7 @@ class SearchInteractor: NSObject {
                 buildBookmarksSection(searchText: "")
             ].compactMap { $0 }
         case .routes:
-            return []
+            return routeSections(searchText: "")
         }
     }
 

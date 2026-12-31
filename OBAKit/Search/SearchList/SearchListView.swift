@@ -12,13 +12,20 @@ import OBAKitCore
 
 struct SearchListView: View {
     var searchInteractor: SearchInteractor
+    /// `false` draws the rows straight on the sheet, as `.searchSuggestions` does.
+    var showsCards = true
+    var onRowActivated: (() -> Void)?
 
     var body: some View {
         Group {
             if searchInteractor.sections.isEmpty {
                 SearchListEmptyStateView()
             } else {
-                SearchListContentView(sections: searchInteractor.sections)
+                SearchListContentView(
+                    sections: searchInteractor.sections,
+                    showsCards: showsCards,
+                    onRowActivated: onRowActivated
+                )
             }
         }
     }
@@ -84,10 +91,13 @@ struct SearchListSectionsView: View {
 
 private struct SearchListContentView: View {
     let sections: [SearchListSection]
+    let showsCards: Bool
+    let onRowActivated: (() -> Void)?
 
     var body: some View {
         List {
-            SearchListSectionsView(sections: sections)
+            SearchListSectionsView(sections: sections, onRowActivated: onRowActivated)
+                .listRowBackground(showsCards ? nil : Color.clear)
         }
         .searchListChrome()
     }

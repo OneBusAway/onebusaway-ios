@@ -1093,8 +1093,17 @@
 /* Error message when schedule fails to load */
 "schedule_view.unable_to_load" = "Impossibile caricare l'orario";
 
+/* Header of the search list section holding the transit routes the rider bookmarked. */
+"search_controller.bookmarked_routes.header" = "Linee nei segnalibri";
+
 /* Title of the Bookmarks search header */
 "search_controller.bookmarks.header" = "Segnalibri";
+
+/* Button below the recently opened transit routes in the search list. It clears them. */
+"search_controller.clear_recent_routes" = "Cancella linee recenti";
+
+/* Confirmation message before clearing the transit routes whose pages the rider recently opened. */
+"search_controller.clear_recent_routes.confirmation" = "Vuoi davvero cancellare le tue linee recenti?";
 
 /* Body for the empty set indicator on the Search controller. */
 "search_controller.empty_set.body" = "Inserire indirizzo, nome della linea, numero della fermata o mezzo da cercare.";
@@ -1116,6 +1125,9 @@
 
 /* Quick Search section header in search */
 "search_controller.quick_search.header" = "Ricerca rapida";
+
+/* Header of the search list section holding the transit routes whose pages the rider recently opened. */
+"search_controller.recent_routes.header" = "Linee recenti";
 
 /* Quick search prefix for Address. */
 "search_interactor.quick_search.address_prefix" = "Indirizzo:";

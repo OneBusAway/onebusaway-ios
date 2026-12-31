@@ -264,6 +264,35 @@ final class RouteSpotlightIndexerTests: OBATestCase {
         ])
     }
 
+    /// 1_44 keeps priority 2 through its trip bookmark once it's no longer saved.
+    /// 1_8 has no other bookmark, so it drops.
+    @Test func `Saving a route indexes it at 2, and deleting it drops it to 1 unless a trip bookmark keeps it`() async throws {
+        let route44 = try route("1_44", "44")
+        let store = makeStore([try tripBookmark(on: route44, in: puget)])
+        let index = FakeRouteIndex()
+        let indexer = makeIndexer(index, store: store, region: puget, now: start)
+        let saved = try [("1_44", "44"), ("1_8", "8")].map { try SavedRoutesStoreTests.makeSavedRoute($0.0, region: puget.regionIdentifier, shortName: $0.1) }
+
+        func afterNextRun(_ change: () -> Void) async {
+            let previous = indexer.currentRun
+            change()
+            await poll(until: { indexer.currentRun != previous }, timeout: .seconds(30), "The change never reached the indexer")
+            _ = await indexer.currentRun?.result
+        }
+        await afterNextRun { store.add(savedRoute: saved[0]) }
+        await afterNextRun { store.add(savedRoute: saved[1]) }
+        await afterNextRun { store.delete(savedRoute: saved[0]) }
+        await afterNextRun { store.delete(savedRoute: saved[1]) }
+
+        #expect(await index.log == [
+            .index([entityID("1_44", in: puget)], priority: 2),
+            .index([entityID("1_8", in: puget), entityID("1_44", in: puget)], priority: 2),
+            .index([entityID("1_8", in: puget), entityID("1_44", in: puget)], priority: 2),
+            .index([entityID("1_44", in: puget)], priority: 2),
+            .index([entityID("1_8", in: puget)], priority: 1)
+        ])
+    }
+
     /// The replace took its snapshot before 1_8 was bookmarked. Run beside it,
     /// the upsert would land before the replace's delete and 1_8 would be lost.
     @Test(.timeLimit(.minutes(1))) func `A bookmark change during a replace runs after it`() async throws {

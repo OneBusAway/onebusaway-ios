@@ -42,8 +42,11 @@ final class SearchInteractorTests: OBATestCase {
         func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop) {
             shownStops.append(stop)
         }
+        func searchInteractor(_ searchInteractor: SearchInteractor, showRoute destination: RouteDestination) { }
         func searchInteractorClearRecentSearches(_ searchInteractor: SearchInteractor) { }
+        func searchInteractorClearRecentRoutes(_ searchInteractor: SearchInteractor) { }
         var isVehicleSearchAvailable: Bool { false }
+        var offersSearchScopes: Bool { true }
     }
 
     @MainActor

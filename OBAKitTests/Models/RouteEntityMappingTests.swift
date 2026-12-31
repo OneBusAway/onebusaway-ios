@@ -21,10 +21,11 @@ final class RouteEntityMappingTests: OBATestCase {
 
     // MARK: - Helpers
 
-    static func makeRoute(id: RouteID, shortName: String, longName: String? = nil, description: String? = nil, agencyName: String? = nil) throws -> Route {
+    static func makeRoute(id: RouteID, shortName: String, longName: String? = nil, description: String? = nil, agencyName: String? = nil, region: Int? = nil) throws -> Route {
         var dictionary: [String: Any] = ["agencyId": "1", "id": id, "shortName": shortName, "type": 3]
         dictionary["longName"] = longName
         dictionary["description"] = description
+        dictionary["regionIdentifier"] = region
         if let agencyName {
             dictionary["agency"] = ["id": "1", "name": agencyName, "lang": "en", "phone": "", "privateService": false, "timezone": "America/Los_Angeles", "url": "https://example.com"]
         }
@@ -167,16 +168,30 @@ final class RouteEntityMappingTests: OBATestCase {
             try Self.makeRoute(id: "1_2", shortName: "2")
         ]
 
-        let suggested = RouteEntityMapping.suggested(bookmarks: bookmarks, cachedRoutes: cached, regionID: 1)
+        let suggested = RouteEntityMapping.suggested(riderRoutes: RiderRoutes(bookmarks: bookmarks), cachedRoutes: cached, regionID: 1)
 
         #expect(suggested.map(\.id) == ["region_1_route_1_100447", "region_1_route_1_2", "region_1_route_1_10"])
         #expect(suggested.map(\.title) == ["49", "2", "10"])
     }
 
+    /// The lists overlap, so a route taken from the wrong one, or twice, shows.
+    /// Region 2's are left out.
+    @Test func `Suggested routes are the saved ones by name, then trip bookmarks, recent ones, and the rest, each once`() throws {
+        let saved = try [("1_44", "44", 1), ("1_8", "8", 1), ("2_1", "1", 2)].map { try SavedRoutesStoreTests.makeSavedRoute($0.0, region: $0.2, shortName: $0.1) }
+        let bookmark = try makeTripBookmark(stop: makeStop(id: "1_10914", regionIdentifier: 1), regionIdentifier: 1)
+        let recent = try [("1_9", "9", 1), ("1_100447", "49", 1), ("1_5", "5", 1), ("1_8", "8", 1), ("2_3", "3", 2)].map { try Self.makeRoute(id: $0.0, shortName: $0.1, region: $0.2) }
+        let cached = try [("1_2", "2"), ("1_9", "9"), ("1_100447", "49"), ("1_44", "44")].map { try Self.makeRoute(id: $0.0, shortName: $0.1) }
+
+        let riderRoutes = RiderRoutes(saved: saved, bookmarks: [bookmark], recent: recent)
+        let suggested = RouteEntityMapping.suggested(riderRoutes: riderRoutes, cachedRoutes: cached, regionID: 1)
+
+        #expect(suggested.map(\.title) == ["8", "44", "49", "9", "5", "2"])
+    }
+
     @Test func `No current region suggests nothing`() throws {
         let cached = [try Self.makeRoute(id: "1_2", shortName: "2")]
 
-        #expect(RouteEntityMapping.suggested(bookmarks: [], cachedRoutes: cached, regionID: nil).isEmpty)
+        #expect(RouteEntityMapping.suggested(riderRoutes: RiderRoutes(), cachedRoutes: cached, regionID: nil).isEmpty)
     }
 
     /// The bookmarked stop's copy of the route carries what the bookmark
@@ -203,7 +218,7 @@ final class RouteEntityMappingTests: OBATestCase {
 
         let entities = RouteEntityMapping.entities(
             forIdentifiers: ["region_1_route_1_unknown", "garbage", "region_2_route_1_100447", "region_1_route_1_44"],
-            bookmarks: [bookmark]
+            riderRoutes: RiderRoutes(bookmarks: [bookmark])
         ) { destination in
             lookedUp.append(destination)
             return destination == RouteDestination(regionID: 1, routeID: "1_44") ? cachedRoute : nil
@@ -213,5 +228,21 @@ final class RouteEntityMappingTests: OBATestCase {
         #expect(entities.map(\.title) == ["Route 1_unknown", "49", "44"])
         #expect(entities.last?.subtitle == "ballard/montlake")
         #expect(lookedUp.count == 3)
+    }
+
+    /// The trip bookmark kept only the short name, so the saved copy answers
+    /// first. The region 2 id proves a route is looked for in its own region.
+    @Test func `An id of a saved or recent route resolves to its stored copy`() throws {
+        let saved = SavedRoute(regionIdentifier: 1, route: try Self.makeRoute(id: "1_100447", shortName: "49", longName: "Capitol Hill"))
+        let recent = try Self.makeRoute(id: "1_44", shortName: "44", longName: "Ballard", region: 1)
+        let bookmark = try makeTripBookmark(stop: makeStop(id: "1_10914", regionIdentifier: 1), regionIdentifier: 1)
+
+        let entities = RouteEntityMapping.entities(
+            forIdentifiers: ["region_1_route_1_44", "region_1_route_1_100447", "region_2_route_1_44", "region_2_route_1_100447"],
+            riderRoutes: RiderRoutes(saved: [saved], bookmarks: [bookmark], recent: [recent])
+        ) { _ in nil }
+
+        #expect(entities.map(\.title) == ["44", "49", "Route 1_44", "Route 1_100447"])
+        #expect(entities.map(\.subtitle) == ["Ballard", "Capitol Hill", nil, nil])
     }
 }

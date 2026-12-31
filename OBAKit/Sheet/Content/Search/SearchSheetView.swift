@@ -80,7 +80,7 @@ struct SearchSheetView: View {
                     }
                 }
                 .searchSuggestions {
-                    if !viewModel.searchInteractor.sections.isEmpty {
+                    if listsInSuggestions {
                         SearchListSectionsView(
                             sections: viewModel.searchInteractor.sections,
                             onRowActivated: { isSearchPresented = false }
@@ -146,6 +146,24 @@ struct SearchSheetView: View {
                 viewModel.confirmClearRecentSearches()
             }
         }
+        .alert(
+            SearchInteractor.clearRecentRoutesConfirmation,
+            isPresented: $viewModel.isConfirmingClearRecentRoutes
+        ) {
+            Button(Strings.cancel, role: .cancel) { }
+            Button(Strings.delete, role: .destructive) {
+                viewModel.confirmClearRecentRoutes()
+            }
+        }
+    }
+
+    /// Whether the rows go in `.searchSuggestions` or are the page's own content.
+    ///
+    /// SwiftUI closes the suggestions when a row in them is tapped and, with nothing
+    /// typed, doesn't open them again. The rider would be left on a blank page after
+    /// a route failed to load, or after answering an alert about clearing the list.
+    private var listsInSuggestions: Bool {
+        !viewModel.query.isEmpty && !viewModel.searchInteractor.sections.isEmpty
     }
 
     @ViewBuilder
@@ -155,10 +173,14 @@ struct SearchSheetView: View {
         // `.searchListChrome()`. Suppress
         // `SearchListView` while suggestions are presented so its list doesn't
         // show through behind them.
-        if isSearchPresented && !viewModel.searchInteractor.sections.isEmpty {
+        if isSearchPresented && listsInSuggestions {
             Color.clear
         } else {
-            SearchListView(searchInteractor: viewModel.searchInteractor)
+            SearchListView(
+                searchInteractor: viewModel.searchInteractor,
+                showsCards: !isSearchPresented,
+                onRowActivated: { isSearchPresented = false }
+            )
         }
     }
 

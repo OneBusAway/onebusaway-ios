@@ -90,6 +90,28 @@ final class SearchResultRouterTests: OBATestCase {
         #expect(router.lastError == nil)
     }
 
+    /// Loading it isn't enough, and a stop is no route.
+    @Test @MainActor
+    func `Opening a route's page makes it the newest recent route`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_route_1_44.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route") ?? false
+        }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let router = SearchResultRouter(application: application, coordinator: SheetCoordinator<AppSheetRoute>(root: .home), displayModel: MapSearchDisplayModel(), onPresentVehicleTrip: { _ in })
+        let store = application.userDataStore
+        store.addRecentRoute(try RouteEntityMappingTests.makeRoute(id: "1_8", shortName: "8", region: 1))
+
+        let resolved = try #require(await router.resolve(result: try Fixtures.createRoute(id: "1_44")))
+        #expect(store.recentRoutes.map(\.id) == ["1_8"])
+
+        router.present(resolved)
+        #expect(store.recentRoutes(in: application.currentRegion).map(\.shortName) == ["44", "8"])
+
+        router.present(.stop(try #require(try Fixtures.loadSomeStops().first)))
+        #expect(store.recentRoutes.count == 2)
+    }
+
     /// The map display is cleared when its owning route leaves the sheet stack, so
     /// the route recorded as the owner has to be the very one that got pushed. If
     /// the two drift, the display is either wiped while its sheet is still up or

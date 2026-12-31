@@ -26,6 +26,8 @@ struct SearchListRow: Identifiable {
         /// bookmark's default name is its stop's name, so two bookmarks on
         /// opposite sides of one street would otherwise share a row id.
         case bookmark(id: String)
+        /// A bookmarked or recent route, drawn as `RouteListRow` draws it.
+        case route(Route)
         case placemark(MKMapItem)
         /// A row in a disambiguation list. Carries the underlying model's id
         /// because titles are not identity — two stops on opposite sides of the
@@ -51,6 +53,8 @@ struct SearchListRow: Identifiable {
                 return "recentStop-\(id)"
             case .bookmark(let id):
                 return "bookmark-\(id)"
+            case .route(let route):
+                return "route-\(route.id)"
             case .placemark(let item):
                 let coord = item.placemark.coordinate
                 return "placemark-\(coord.latitude)-\(coord.longitude)"
@@ -103,6 +107,8 @@ struct SearchListRow: Identifiable {
                 value: "Opens this result.",
                 comment: "VoiceOver hint for an actionable search result row."
             )
+        case .route:
+            return Strings.routesOnMapRowHint
         case .error:
             // The label carries the retry cue only through the subtitle.
             if let subtitle, !subtitle.isEmpty { return nil }
@@ -117,7 +123,8 @@ struct SearchListRow: Identifiable {
         switch kind {
         case .recentStop, .bookmark, .placemark, .searchResult:
             return true
-        case .quickSearch:
+        case .quickSearch, .route:
+            // Both load something first. Search stays up until it arrives.
             return false
         case .clearRecents, .loading, .noResults, .error:
             return false

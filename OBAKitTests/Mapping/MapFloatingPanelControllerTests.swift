@@ -263,6 +263,49 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         #expect(controller.currentScrollView != nil)
     }
 
+    // MARK: - Recent routes
+
+    private func recentRoute(_ shortName: String) throws -> Route {
+        try RouteEntityMappingTests.makeRoute(id: "1_\(shortName)", shortName: shortName, region: 1)
+    }
+
+    @Test func `Opening search lists what is recent now, not the last search's rows`() throws {
+        let delegate = SpyMapPanelDelegate()
+        let (application, controller, searchBar) = try makeController(dataLoader: MockDataLoader(testName: name), delegate: delegate)
+        let listed = { controller.searchInteractor.sections.map(\.id) }
+
+        controller.searchBarTextDidBeginEditing(searchBar)
+        controller.searchBar(searchBar, textDidChange: "44")
+        #expect(listed() == [.quickSearch])
+        controller.searchBarCancelButtonClicked(searchBar)
+        application.userDataStore.addRecentRoute(try recentRoute("44"))
+
+        controller.searchBarTextDidBeginEditing(searchBar)
+        #expect(listed() == [.recentRoutes])
+    }
+
+    @Test func `Clearing recent routes asks first, then takes them off the list`() throws {
+        let delegate = SpyMapPanelDelegate()
+        let (application, controller, searchBar) = try makeController(dataLoader: MockDataLoader(testName: name), delegate: delegate)
+        let store = application.userDataStore
+        store.addRecentRoute(try recentRoute("44"))
+        window?.rootViewController = controller
+        controller.searchBarTextDidBeginEditing(searchBar)
+
+        try #require(controller.searchInteractor.sections.last?.content.last).action?()
+        let alert = try #require(controller.presentedViewController as? UIAlertController)
+        #expect(alert.title == SearchInteractor.clearRecentRoutesConfirmation)
+        #expect(store.recentRoutes.count == 1)
+
+        // `UIAlertAction.handler` isn't public; other suites reach it the same way.
+        let delete = try #require(alert.actions.first { $0.style == .destructive })
+        typealias Handler = @convention(block) (UIAlertAction) -> Void
+        unsafeBitCast(try #require(delete.value(forKey: "handler")) as AnyObject, to: Handler.self)(delete)
+        #expect(store.recentRoutes.isEmpty)
+        #expect(controller.searchInteractor.sections.isEmpty)
+        controller.dismiss(animated: false)
+    }
+
     // MARK: - Nearby Stops & Alerts (@Published willSet, #2214)
 
     @Test func `Nearby stops list renders updated stops immediately on first load and subsequent pans`() throws {

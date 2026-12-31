@@ -1093,8 +1093,17 @@
 /* Error message when schedule fails to load */
 "schedule_view.unable_to_load" = "無法載入時刻表";
 
+/* Header of the search list section holding the transit routes the rider bookmarked. */
+"search_controller.bookmarked_routes.header" = "書籤中的路線";
+
 /* Title of the Bookmarks search header */
 "search_controller.bookmarks.header" = "書籤";
+
+/* Button below the recently opened transit routes in the search list. It clears them. */
+"search_controller.clear_recent_routes" = "清除最近瀏覽的路線";
+
+/* Confirmation message before clearing the transit routes whose pages the rider recently opened. */
+"search_controller.clear_recent_routes.confirmation" = "確定要清除最近瀏覽的路線嗎？";
 
 /* Body for the empty set indicator on the Search controller. */
 "search_controller.empty_set.body" = "在此輸入地址、路線名稱、站牌編號或車輛以進行搜尋。";
@@ -1116,6 +1125,9 @@
 
 /* Quick Search section header in search */
 "search_controller.quick_search.header" = "快速搜尋";
+
+/* Header of the search list section holding the transit routes whose pages the rider recently opened. */
+"search_controller.recent_routes.header" = "最近瀏覽的路線";
 
 /* Quick search prefix for Address. */
 "search_interactor.quick_search.address_prefix" = "地址：";
