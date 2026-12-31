@@ -542,4 +542,144 @@ final class MapStopsObserverTests: OBATestCase {
         defer { lateSubscription.cancel() }
         #expect(late.isEmpty)
     }
+
+    @Test func `Observer priority cap preserves high-frequency stops and does not charge bookmarked stops against renderCap`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let regionID = try #require(application.currentRegion?.regionIdentifier)
+
+        let center = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
+        let nearLowFreqA = Stop(
+            id: "near_low_a",
+            name: "Near Low A",
+            location: CLLocation(latitude: center.latitude, longitude: center.longitude),
+            routeIDs: ["r1"]
+        )
+        let nearLowFreqB = Stop(
+            id: "near_low_b",
+            name: "Near Low B",
+            location: CLLocation(latitude: center.latitude + 0.005, longitude: center.longitude + 0.005),
+            routeIDs: ["r1"]
+        )
+        let midHighFreq = Stop(
+            id: "mid_high",
+            name: "Mid High",
+            location: CLLocation(latitude: center.latitude + 0.01, longitude: center.longitude + 0.01),
+            routeIDs: ["r1", "r2", "r3", "r4"]
+        )
+        let edgeBookmarked = Stop(
+            id: "edge_bm",
+            name: "Edge Bookmark",
+            location: CLLocation(latitude: center.latitude + 0.04, longitude: center.longitude + 0.04),
+            routeIDs: ["r1"]
+        )
+
+        application.userDataStore.add(Bookmark(name: "BM", regionIdentifier: regionID, stop: edgeBookmarked), to: nil)
+
+        // renderCap of 2 applies to non-bookmarked rendered stops: midHighFreq + nearLowFreqA
+        // fill the 2 renderStops slots while edgeBookmarked is kept in stops/bookmarks without
+        // stealing a slot from renderStops.
+        let observer = MapStopsObserver(application: application, renderCap: 2)
+        observer.updateViewport(MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: 0.2, longitudeDelta: 0.2)
+        ))
+        observer.mapRegionManager(
+            application.mapRegionManager,
+            stopsUpdated: [nearLowFreqA, nearLowFreqB, midHighFreq, edgeBookmarked]
+        )
+
+        #expect(Set(observer.renderStops.map(\.id)) == ["mid_high", "near_low_a"])
+        #expect(Set(observer.stops.map(\.id)) == ["edge_bm", "mid_high", "near_low_a"])
+        #expect(observer.bookmarks.contains { $0.stopID == edgeBookmarked.id })
+    }
+
+    @Test func `Observer keeps on-screen standard stops at viewport center when off-screen high-frequency stops exceed renderCap`() {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+
+        let center = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
+        let viewport = MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)
+        )
+
+        // 10 standard (<4 routes) stops right at viewport center (inside 1.0x viewport).
+        var centerStandardIDs: Set<StopID> = []
+        var stops: [Stop] = []
+        for i in 0..<10 {
+            let id = "center_std_\(i)"
+            centerStandardIDs.insert(id)
+            stops.append(Stop(
+                id: id,
+                name: "Center Standard \(i)",
+                location: CLLocation(
+                    latitude: center.latitude + Double(i) * 0.0005,
+                    longitude: center.longitude
+                ),
+                routeIDs: ["r1", "r2"]
+            ))
+        }
+
+        // 450 high-frequency (>=4 routes) stops outside the 1.0x viewport
+        // (half-span 0.02) but inside the default 4.0x prune band (half-span 0.08).
+        for i in 0..<450 {
+            let latOffset = 0.025 + (Double(i) / 450.0) * 0.05
+            stops.append(Stop(
+                id: "offscreen_hf_\(i)",
+                name: "Offscreen HF \(i)",
+                location: CLLocation(latitude: center.latitude + latOffset, longitude: center.longitude),
+                routeIDs: ["r1", "r2", "r3", "r4"]
+            ))
+        }
+
+        let observer = MapStopsObserver(application: application)
+        observer.updateViewport(viewport)
+        observer.mapRegionManager(application.mapRegionManager, stopsUpdated: stops)
+
+        let renderedIDs = Set(observer.renderStops.map(\.id))
+        #expect(observer.renderStops.count == 400)
+        #expect(centerStandardIDs.isSubset(of: renderedIDs))
+        #expect(centerStandardIDs.isSubset(of: Set(observer.stops.map(\.id))))
+    }
+
+    @Test func `Observer culls 15,000 synthetic stops to renderCap without dropping bookmarked stops`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let regionID = try #require(application.currentRegion?.regionIdentifier)
+
+        let center = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
+        let cols = 123
+        let span = 0.5
+        let step = span / Double(cols - 1)
+        var stops: [Stop] = []
+        stops.reserveCapacity(15_000)
+        for i in 0..<15_000 {
+            let row = i / cols
+            let col = i % cols
+            let lat = (center.latitude - span * 0.5) + Double(row) * step
+            let lon = (center.longitude - span * 0.5) + Double(col) * step
+            stops.append(Stop(
+                id: "s_\(i)",
+                name: "Stop \(i)",
+                location: CLLocation(latitude: lat, longitude: lon),
+                routeIDs: i % 40 == 0 ? ["r1", "r2", "r3", "r4"] : ["r1"]
+            ))
+        }
+
+        let bookmarkedStop = stops[0]
+        application.userDataStore.add(Bookmark(name: "Saved Edge", regionIdentifier: regionID, stop: bookmarkedStop), to: nil)
+
+        let observer = MapStopsObserver(application: application, renderCap: 400)
+        observer.updateViewport(MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: 0.6, longitudeDelta: 0.6)
+        ))
+        observer.mapRegionManager(application.mapRegionManager, stopsUpdated: stops)
+
+        #expect(observer.renderStops.count == 400)
+        #expect(!observer.renderStops.contains { $0.id == bookmarkedStop.id })
+        #expect(observer.stops.contains { $0.id == bookmarkedStop.id })
+        #expect(observer.bookmarks.contains { $0.stopID == bookmarkedStop.id })
+    }
 }

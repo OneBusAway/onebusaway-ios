@@ -86,8 +86,10 @@ public enum MapLayerRefreshPolicy: Equatable {
     /// nil viewport and the layer removes its annotations.
     var zoomWindow: MapLayerZoomWindow { get }
 
-    /// Max annotations before clustering must win. Declared, not enforced by the
-    /// manager — the layer's own view configuration honors it.
+    /// Max annotations before clustering or culling applies. Not enforced
+    /// generically by `MapOverlayManager` — each layer or its adapter honors it
+    /// (for example, `MapAnnotationAdapter` enforces `StopsMapLayer.densityBudget`
+    /// via `StopAnnotationSync`, while rental layers honor it through clustering).
     var densityBudget: Int { get }
 
     var isClusterable: Bool { get }

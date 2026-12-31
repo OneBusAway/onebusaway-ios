@@ -48,7 +48,9 @@ import OBAKitCore
         MapLayerZoomWindow(maxVisibleHeight: MapRegionManager.requiredHeightToShowStops)
     }
 
-    var densityBudget: Int { 250 }
+    static let defaultDensityBudget = 250
+
+    var densityBudget: Int { Self.defaultDensityBudget }
     var isClusterable: Bool { false }
     var refreshPolicy: MapLayerRefreshPolicy { .onViewportChange }
     var staleAfter: Duration? { nil }
