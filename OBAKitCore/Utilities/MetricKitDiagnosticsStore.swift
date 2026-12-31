@@ -339,16 +339,18 @@ public final class MetricKitDiagnosticsStore: Sendable {
         }
     }
 
-    // MARK: - Private
-
-    private static func defaultDirectoryURL() -> URL {
+    static func defaultDirectoryURL(bundle: Bundle = .main) -> URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let bundleID = Bundle.main.bundleIdentifier ?? "org.opentransit.diagnostics"
+        let rawBundleID = (bundle.object(forInfoDictionaryKey: "CFBundleIdentifier") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let bundleID = rawBundleID.flatMap { $0.isEmpty ? nil : $0 } ?? "org.opentransit.diagnostics"
         return appSupport
             .appendingPathComponent(bundleID, isDirectory: true)
             .appendingPathComponent("Diagnostics", isDirectory: true)
     }
+
+    // MARK: - Private
 
     private func makeEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()

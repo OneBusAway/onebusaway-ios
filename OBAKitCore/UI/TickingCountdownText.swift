@@ -133,7 +133,7 @@ public struct TickingCountdownText: View {
     /// The spoken countdown as a `Text`: ticking, or a static snapshot under
     /// reduced luminance. Public so a combined accessibility label (the Live
     /// Activity card) can splice it in.
-    public static func spokenText(departure: Date, isLuminanceReduced: Bool = false, locale: Locale = .autoupdatingCurrent) -> Text {
+    public nonisolated static func spokenText(departure: Date, isLuminanceReduced: Bool = false, locale: Locale = .autoupdatingCurrent) -> Text {
         if isLuminanceReduced {
             return Text(verbatim: spokenSnapshot(departure: departure, now: Date(), locale: locale))
         }
