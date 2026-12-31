@@ -6,6 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 OneBusAway iOS (OBAKit) is a white-label transit app framework written in Swift. It's designed as reusable frameworks that transit agencies can use to create custom-branded apps without forking the source code.
 
+## Branches
+
+- **`develop`** is the default branch. Feature work and pull requests target it, and the nightly TestFlight build comes from it (or from the branch named in the `TESTFLIGHT_BRANCH` repository variable).
+- **`<version>-release-candidate`** (e.g. `26.5-release-candidate`) is cut from `develop` to stabilize a release. Only fixes go there; merge it back into `develop` so they are not lost.
+- **`main`** holds what has shipped. A release candidate merges into it when the release goes out, and the `v<version>` tag goes on that merge.
+
+`tests.yml` runs on pushes and pull requests to all three.
+
 ## Build System & Commands
 
 ### Project Generation (Required Before Building)

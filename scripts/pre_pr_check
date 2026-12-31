@@ -678,11 +678,15 @@ run_target_and_cleanliness_checks() {
   log_info "[8/8] Inspecting changed targets and working copy status..."
 
   local base_ref="HEAD"
-  if git rev-parse --verify upstream/main >/dev/null 2>&1; then
-    base_ref="upstream/main"
-  elif git rev-parse --verify origin/main >/dev/null 2>&1; then
-    base_ref="origin/main"
-  fi
+  # `develop` is the default branch; `main` is the fallback for a clone that
+  # predates it.
+  local candidate
+  for candidate in upstream/develop origin/develop upstream/main origin/main; do
+    if git rev-parse --verify "$candidate" >/dev/null 2>&1; then
+      base_ref="$candidate"
+      break
+    fi
+  done
 
   echo "Comparing changes against base reference: ${base_ref}"
 

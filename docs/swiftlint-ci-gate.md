@@ -76,7 +76,7 @@ The unified pre-PR check mirrors the CI gate structure across seven steps:
 ### 7. Changed Targets & Working Copy Verification
 
 * **Locally (`scripts/pre_pr_check` or `scripts/pre_pr_check --targets-only`):**
-  * Analyzes changed files against the base branch (`upstream/main` or `origin/main`) and groups them by target/component (`OBAKitCore`, `OBAKit`, `OBAKitWatch`, `WatchApp`, `OBAWidget`, `Apps/*`, `Tests`, `Tooling`, `Documentation`).
+  * Analyzes changed files against the base branch (`develop` on `upstream` or `origin`, falling back to `main`) and groups them by target/component (`OBAKitCore`, `OBAKit`, `OBAKitWatch`, `WatchApp`, `OBAWidget`, `Apps/*`, `Tests`, `Tooling`, `Documentation`).
   * Identifies affected targets to help developers understand which test suites and CI jobs their changes will exercise.
   * Checks `git status` for uncommitted changes, with optional strict enforcement via `--require-clean`. With `--require-clean`, a dirty tree also fails before any other step runs.
 

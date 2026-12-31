@@ -21,7 +21,7 @@ permissions:
 
 # One deploy at a time. A manual run started during the nightly one queues
 # behind it rather than cancelling it halfway through an upload, and then finds
-# main already deployed. A cancelled run would still reach the keychain clean-up
+# the branch already deployed. A cancelled run would still reach the keychain clean-up
 # step, which runs on `always()`.
 #
 # Never running two at once also keeps build numbers unique: scripts/version
@@ -48,6 +48,11 @@ jobs:
         REPO: ${{ github.repository }}
         EVENT: ${{ github.event_name }}
         CRON: ${{ github.event.schedule }}
+        # The branch TestFlight builds come from. `develop` unless the
+        # TESTFLIGHT_BRANCH repository variable names another one, such as a
+        # release candidate branch while a release is being stabilized. Only a
+        # repository admin can set a variable; see SECURITY in the deploy job.
+        BRANCH: ${{ vars.TESTFLIGHT_BRANCH || 'develop' }}
       run: |
         set -euo pipefail
 
@@ -70,13 +75,13 @@ jobs:
           esac
         fi
 
-        # 2. Build exactly the commit at the head of main now, and pin the
+        # 2. Build exactly the commit at the head of the branch now, and pin the
         # deploy job's checkout to it, so the archive is the commit the tests
         # below passed on even if a merge lands mid-deploy.
-        sha=$(gh api "repos/$REPO/commits/main" --jq .sha)
-        echo "main is at $sha"
+        sha=$(gh api "repos/$REPO/commits/$BRANCH" --jq .sha)
+        echo "$BRANCH is at $sha"
 
-        # 3. Only ship a commit OBAKitTests passed on, from its push to main.
+        # 3. Only ship a commit OBAKitTests passed on, from its push to the branch.
         # A run still in progress counts as not passed: tomorrow night picks
         # it up.
         tests=$(gh api "repos/$REPO/actions/workflows/tests.yml/runs?head_sha=$sha&event=push&per_page=1" \
@@ -116,9 +121,11 @@ jobs:
     # SECURITY — this job holds the signing certificate and the App Store
     # Connect API key. It is safe because neither trigger can carry fork code:
     # `schedule` and `workflow_dispatch` both run this repository's own
-    # workflow, and `ref:` is a SHA the gate read from the head of this
-    # repository's main. Never take the ref from anything a pull request can
-    # set (a `workflow_run` head SHA, a `pull_request` ref, a dispatch input).
+    # workflow, and `ref:` is a SHA the gate read from the head of a branch of
+    # this repository: `develop`, or the one an admin named in the
+    # TESTFLIGHT_BRANCH variable. Never take the ref from anything a pull
+    # request can set (a `workflow_run` head SHA, a `pull_request` ref, a
+    # dispatch input).
     #
     # Full history, so the Fastfile can list every change since the last
     # TestFlight build in "What to Test".
