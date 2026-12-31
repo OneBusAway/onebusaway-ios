@@ -1153,4 +1153,14 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(infoFirst.first?.title == "Major corridor closure")
         #expect(severeFirst == infoFirst)
     }
+
+    @Test func `Sanitization removes style and script element contents before stripping tags`() {
+        let alert = WatchServiceAlert(
+            id: "style-script",
+            title: "<style>.banner {\n  color: red;\n}</style><p>Service suspended</p>",
+            body: "<STYLE>p{margin:0}</STYLE ><script type=\"text/javascript\">console.log('hidden');</script><p>Use shuttle</p>"
+        )
+        #expect(alert.title == "Service suspended")
+        #expect(alert.body == "Use shuttle")
+    }
 }
