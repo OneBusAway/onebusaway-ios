@@ -131,9 +131,8 @@ final class DepartureTimeDisplayTests {
 
     @Test func `Init from arrival departure ignores prediction when feed says not predicted`() throws {
         // A payload can carry predicted times while declaring `predicted: false`.
-        // `arrivalDepartureDate` hands back the prediction anyway, so the display
-        // has to gate on the flag or it would strike through a time the feed
-        // just told us not to trust.
+        // Striking through a scheduled time in favor of one the feed just told us
+        // not to trust would be wrong.
         let arrivalDeparture = try Fixtures.arrivalDeparture(
             predicted: false,
             predictedArrival: 1_700_000_180,

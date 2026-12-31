@@ -367,10 +367,10 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
         arrivalDepartureDate >= Self.earliestPlausibleDate
     }
 
-    /// Best available departure timestamp (`predictedDeparture ?? scheduledDeparture`),
-    /// independent of `stopSequence` layover arrival vs. departure heuristics.
+    /// Best available departure timestamp, independent of `stopSequence` layover arrival vs.
+    /// departure heuristics: the prediction when the feed vouches for it, else the timetable.
     public var departureDate: Date {
-        predictedDeparture ?? scheduledDeparture
+        predicted ? predictedDeparture ?? scheduledDeparture : scheduledDeparture
     }
 
     /// Whether `departureDate` is after the epoch/null sentinel threshold.
@@ -379,7 +379,15 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     }
 
     /// A singular value that can be displayed in the UI to represent the best date for this trip.
+    ///
+    /// A payload can carry prediction timestamps while declaring `predicted: false`. Those aren't
+    /// trusted, so the timetable is used instead.
     public var arrivalDepartureDate: Date {
+        predicted ? reportedDate : scheduledDate
+    }
+
+    /// The prediction exactly as the feed reported it, whether or not `predicted` vouches for it.
+    private var reportedDate: Date {
         switch arrivalDepartureStatus {
         case .arriving:
             return predictedArrival ?? scheduledArrival
@@ -445,7 +453,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
 
     /// Compare arrivals against scheduled arrival to exclude any layover.
     private var scheduleDeviation: ScheduleDeviation? {
-        ScheduleDeviation(seconds: arrivalDepartureDate.timeIntervalSince(scheduledDate))
+        ScheduleDeviation(seconds: reportedDate.timeIntervalSince(scheduledDate))
     }
 
     /// Is this trip early, on time, delayed, or of an unknown status?
