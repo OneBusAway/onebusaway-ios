@@ -694,6 +694,24 @@
 /* Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget. */
 "widget.choose_bookmark_group" = "عدّل الأداة لاختيار مجموعة إشارات مرجعية.";
 
+/* Short fallback text on a Lock Screen accessory widget when no bookmarks are configured. */
+"widget.complication.no_bookmarks" = "لا توجد إشارات مرجعية";
+
+/* Hint shown in a rectangular Lock Screen accessory widget when no bookmarks are shown in the widget. */
+"widget.complication.no_bookmarks_hint" = "فعّل إشارة مرجعية للأداة في التطبيق.";
+
+/* Short fallback text on a Lock Screen accessory widget when a bookmark has no upcoming departures. */
+"widget.complication.no_departures" = "لا توجد رحلات";
+
+/* Short fallback text on a Lock Screen accessory widget when departure data could not be loaded. */
+"widget.complication.unavailable" = "غير متوفر";
+
+/* Description of the next-departure Lock Screen accessory widget in the Add Widget gallery. */
+"widget.next_departure.gallery.description" = "اعرض المغادرة القادمة التالية لأهم إشارة مرجعية لديك.";
+
+/* Name of the next-departure Lock Screen accessory widget in the Add Widget gallery. */
+"widget.next_departure.gallery.display_name" = "المغادرة التالية";
+
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "اختر إشارة مرجعية";
 

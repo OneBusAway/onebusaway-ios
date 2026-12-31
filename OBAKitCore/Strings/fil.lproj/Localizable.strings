@@ -694,6 +694,24 @@
 /* Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget. */
 "widget.choose_bookmark_group" = "I-edit ang widget para pumili ng grupo ng bookmark.";
 
+/* Short fallback text on a Lock Screen accessory widget when no bookmarks are configured. */
+"widget.complication.no_bookmarks" = "Walang bookmark";
+
+/* Hint shown in a rectangular Lock Screen accessory widget when no bookmarks are shown in the widget. */
+"widget.complication.no_bookmarks_hint" = "I-on ang widget bookmark sa app.";
+
+/* Short fallback text on a Lock Screen accessory widget when a bookmark has no upcoming departures. */
+"widget.complication.no_departures" = "Walang pag-alis";
+
+/* Short fallback text on a Lock Screen accessory widget when departure data could not be loaded. */
+"widget.complication.unavailable" = "Hindi available";
+
+/* Description of the next-departure Lock Screen accessory widget in the Add Widget gallery. */
+"widget.next_departure.gallery.description" = "Tingnan ang susunod na pag-alis para sa pangunahing bookmark mo.";
+
+/* Name of the next-departure Lock Screen accessory widget in the Add Widget gallery. */
+"widget.next_departure.gallery.display_name" = "Susunod na Pag-alis";
+
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Pumili ng Bookmark";
 
