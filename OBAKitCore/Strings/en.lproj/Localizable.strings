@@ -104,7 +104,7 @@
 "common.empty_alert_set.title" = "No Alerts";
 
 /* Body for the bookmark empty set indicator. */
-"common.empty_bookmark_set.body" = "Add a bookmark for a stop or trip to easily access it here.";
+"common.empty_bookmark_set.body" = "Add a bookmark for a stop, route, or trip to easily access it here.";
 
 /* Body for the bookmark empty set indicator when the user has a pending migration from the old version of the app. */
 "common.empty_bookmark_set.body_with_pending_migration" = "Go to the More tab > Settings > Migrate Data to see your bookmarks appear here.";
@@ -811,6 +811,9 @@
 
 /* One-line toast text: the server is getting too many requests. The substituted value is the app name. */
 "error_report.summary.rate_limited_fmt" = "%@ is busy.";
+
+/* One-line toast text: the rider opened a route that the transit agency has removed or renumbered. */
+"error_report.summary.route_not_found" = "The agency no longer lists this route.";
 
 /* One-line toast text: the regional server returned an internal error. The substituted value is the region name, e.g. 'Puget Sound'. */
 "error_report.summary.server_error_fmt" = "The %@ server hit a problem.";

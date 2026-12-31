@@ -58,7 +58,7 @@ struct BookmarksRootView: View {
 }
 
 /// The Bookmarks tab: collapsible group sections of trip-bookmark cards and
-/// whole-stop bookmark rows.
+/// whole-stop bookmark rows, then the rider's saved routes.
 struct BookmarksListView: View {
     @ObservedObject var viewModel: BookmarksViewModel
     let navigation: BookmarksNavigationHandler
@@ -81,7 +81,7 @@ struct BookmarksListView: View {
     var presentation: Presentation = .tab
 
     var body: some View {
-        if viewModel.sections.isEmpty {
+        if viewModel.sections.isEmpty && viewModel.savedRoutes.routes.isEmpty {
             let empty = viewModel.emptyState
             EmptyStateView(title: empty.title, description: empty.body, systemImage: "bookmark")
         } else {
@@ -125,8 +125,20 @@ struct BookmarksListView: View {
                     }
                 } header: {
                     if let title = section.title {
-                        sectionHeader(section, title: title)
+                        sectionHeader(id: section.id, title: title, collapsed: viewModel.isCollapsed(section))
                     }
+                }
+            }
+
+            if !viewModel.savedRoutes.routes.isEmpty {
+                let id = BookmarksViewModel.savedRoutesSectionID
+                let collapsed = viewModel.isCollapsed(sectionID: id)
+                Section {
+                    if !collapsed {
+                        SavedRouteRows(model: viewModel.savedRoutes)
+                    }
+                } header: {
+                    sectionHeader(id: id, title: SavedRouteRows.sectionTitle, collapsed: collapsed)
                 }
             }
         }
@@ -135,11 +147,10 @@ struct BookmarksListView: View {
 
     // MARK: - Section Header
 
-    private func sectionHeader(_ section: BookmarkListSection, title: String) -> some View {
-        let collapsed = viewModel.isCollapsed(section)
-        return Button {
+    private func sectionHeader(id: String, title: String, collapsed: Bool) -> some View {
+        Button {
             withAnimation {
-                viewModel.toggleSectionCollapsed(section.id)
+                viewModel.toggleSectionCollapsed(id)
             }
         } label: {
             HStack {

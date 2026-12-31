@@ -294,6 +294,69 @@ final class RouteStopsViewControllerTests: OBATestCase {
         #expect(listRows(in: panel.host) == listRows(in: controller))
     }
 
+    // MARK: - Saving the route
+
+    /// The button that saves the route, from the title bar SwiftUI builds for a
+    /// hosted page.
+    private func saveButton(in controller: UIViewController) -> UIBarButtonItem? {
+        func navigationController(in controller: UIViewController) -> UINavigationController? {
+            (controller as? UINavigationController) ?? controller.children.lazy.compactMap(navigationController).first
+        }
+        let item = navigationController(in: controller)?.topViewController?.navigationItem
+        return item?.trailingItemGroups.first?.barButtonItems.first
+    }
+
+    private func tap(_ button: UIBarButtonItem?) throws {
+        let button = try #require(button)
+        UIApplication.shared.sendAction(try #require(button.action), to: button.target, from: nil, for: nil)
+    }
+
+    /// The Bookmarks list and both layouts' pages read `Application.savedRoutes`.
+    @Test func `The page's button and the saved routes list follow each other, on both layouts`() async throws {
+        let application = makeApplication()
+        let stopsForRoute = try loadRoute44()
+        let sheet = RouteStopsSheetView(stopsForRoute: stopsForRoute, displayModel: MapSearchDisplayModel(), application: application)
+        let panel = hostPanelSheet(sheet)
+        defer { panel.window.isHidden = true }
+        let classic = RouteStopsViewController(application: application, stopsForRoute: stopsForRoute, delegate: nil)
+        host(classic)
+        let titles = { [self.saveButton(in: classic)?.title, self.saveButton(in: panel.host)?.title] }
+        await poll(until: { titles() == ["Add Bookmark", "Add Bookmark"] }, "The pages never offered to save the route")
+
+        try tap(saveButton(in: classic))
+        #expect(application.savedRoutes.routes.map(\.route.id) == ["1_44"])
+        await poll(until: { titles() == ["Delete Bookmark", "Delete Bookmark"] }, "The buttons never showed the route as saved")
+
+        // What a row's Delete does.
+        application.savedRoutes.delete(try #require(application.savedRoutes.routes.first))
+        await poll(until: { titles() == ["Add Bookmark", "Add Bookmark"] }, "The buttons still show a route deleted from the list")
+
+        try tap(saveButton(in: panel.host))
+        await poll(until: { titles() == ["Delete Bookmark", "Delete Bookmark"] }, "The buttons never showed the route as saved again")
+        try tap(saveButton(in: panel.host))
+        #expect(application.savedRoutes.routes.isEmpty)
+    }
+
+    /// The agency can rename a route after the rider saves it.
+    @Test func `Opening a saved route's page updates its stored copy`() async throws {
+        let application = makeApplication()
+        let old = try RouteEntityMappingTests.makeRoute(id: "1_44", shortName: "43")
+        application.userDataStore.add(savedRoute: SavedRoute(regionIdentifier: 1, route: old))
+
+        host(RouteStopsViewController(application: application, stopsForRoute: try loadRoute44(), delegate: nil))
+
+        await poll(until: { application.savedRoutes.routes.map(\.route.shortName) == ["44"] }, "The stored copy kept its old name")
+        #expect(application.userDataStore.savedRoutes.first?.route.agency?.name == "Metro Transit")
+    }
+
+    @Test func `A page whose route is unresolved has nothing to save`() async throws {
+        let controller = RouteStopsViewController(application: makeApplication(), stopsForRoute: try unresolvedStopsForRoute(), delegate: nil)
+        host(controller)
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(saveButton(in: controller) == nil)
+    }
+
     // MARK: - Header and stops
 
     /// `StopsForRoute.route` and `.stops` are filled in by `HasReferences`; an

@@ -103,7 +103,7 @@
 "common.empty_alert_set.title" = "Nenhum Alerta";
 
 /* Body for the bookmark empty set indicator. */
-"common.empty_bookmark_set.body" = "Adicione um favorito de parada ou viagem para acessá-lo facilmente aqui.";
+"common.empty_bookmark_set.body" = "Adicione um favorito de parada, linha ou viagem para acessá-lo facilmente aqui.";
 
 /* Body for the bookmark empty set indicator when the user has a pending migration from the old version of the app. */
 "common.empty_bookmark_set.body_with_pending_migration" = "Vá à aba Mais > Ajustes > Migrar Dados para ver seus favoritos aparecerem aqui.";
@@ -796,6 +796,9 @@
 
 /* One-line toast text: the server is getting too many requests. The substituted value is the app name. */
 "error_report.summary.rate_limited_fmt" = "O app %@ está sobrecarregado.";
+
+/* One-line toast text: the rider opened a route that the transit agency has removed or renumbered. */
+"error_report.summary.route_not_found" = "A agência não lista mais esta linha.";
 
 /* One-line toast text: the regional server returned an internal error. The substituted value is the region name, e.g. 'Puget Sound'. */
 "error_report.summary.server_error_fmt" = "O servidor de %@ teve um problema.";

@@ -138,6 +138,9 @@
 /* VoiceOver suffix announcing that a bookmark row is pinned. */
 "bookmarks_controller.pinned.a11y_label" = "Pinned";
 
+/* Header of the Bookmarks list section holding the transit routes the rider saved, shown below the bookmarked stops and trips. */
+"bookmarks_controller.routes_section.title" = "Routes";
+
 /* A menu item that allows the user to sort their bookmarks by distance from the user. */
 "bookmarks_controller.sort_menu.sort_by_distance" = "Sort by Distance";
 
@@ -1892,6 +1895,9 @@
 
 /* Message displayed when a new bookmark is created. */
 "stops_controller.created_new_bookmark" = "Added Bookmark";
+
+/* Spoken by VoiceOver after the rider deletes a saved route's bookmark from the route's page. */
+"stops_controller.deleted_bookmark" = "Deleted Bookmark";
 
 /* Stop Location menu action that opens the trip planner with this stop as the origin. */
 "stops_controller.directions_from_here" = "Directions from Here";

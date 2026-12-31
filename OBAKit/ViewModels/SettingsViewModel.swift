@@ -416,7 +416,7 @@ final class SettingsViewModel {
         })
     }
 
-    /// Exports bookmarks, bookmark groups, and custom regions to a temporary `.obabackup` JSON file and returns its URL.
+    /// Exports bookmarks, bookmark groups, saved routes, and custom regions to a temporary `.obabackup` JSON file and returns its URL.
     func exportBackupArchiveFile() throws -> URL {
         let archive = OBABackupArchive.export(
             from: application.userDataStore,
@@ -429,14 +429,14 @@ final class SettingsViewModel {
         return url
     }
 
-    /// Exports bookmarks, bookmark groups, and custom regions as a versioned `.obabackup` JSON archive.
+    /// Exports bookmarks, bookmark groups, saved routes, and custom regions as a versioned `.obabackup` JSON archive.
     func exportBackupArchive() {
         share(Result {
             try exportBackupArchiveFile()
         })
     }
 
-    /// Restores bookmarks, bookmark groups, and custom regions from a `.obabackup` JSON file.
+    /// Restores bookmarks, bookmark groups, saved routes, and custom regions from a `.obabackup` JSON file.
     @discardableResult
     func importBackupArchive(from url: URL, mode: OBABackupRestoreMode = .merge) async throws -> Int {
         let accessed = url.startAccessingSecurityScopedResource()

@@ -172,12 +172,27 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         rebuildSections()
     }
 
+    // MARK: - Saved Routes
+
+    /// The routes listed below `sections`. They aren't one of those: a saved
+    /// route is in no group, has no stop to sort by distance, and loads no arrivals.
+    var savedRoutes: SavedRoutesModel { application.savedRoutes }
+
+    /// Persisted in `collapsedSectionIDs` when the rider collapses the Routes
+    /// section, so don't rename it.
+    static let savedRoutesSectionID = "saved_routes"
+
     // MARK: - Section Collapse
 
     /// Whether `section`'s rows are hidden. A section without a header can't be
     /// expanded again, so collapse state persisted while it had one is ignored.
     func isCollapsed(_ section: BookmarkListSection) -> Bool {
-        section.title != nil && collapsedSectionIDs.contains(section.id)
+        section.title != nil && isCollapsed(sectionID: section.id)
+    }
+
+    /// The same for a section that always has a header.
+    func isCollapsed(sectionID: String) -> Bool {
+        collapsedSectionIDs.contains(sectionID)
     }
 
     func toggleSectionCollapsed(_ sectionID: String) {
