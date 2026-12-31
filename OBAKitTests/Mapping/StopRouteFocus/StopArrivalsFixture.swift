@@ -44,6 +44,12 @@ enum StopArrivalsFixture {
     /// `upcoming()`, with every departure's `tripStatus` passed through `rewrite`:
     /// to put each vehicle somewhere an estimate can be checked against.
     static func upcoming(rewritingStatus rewrite: ([String: Any]) -> [String: Any]) throws -> StopArrivals {
+        let data = try upcomingData(rewritingStatus: rewrite)
+        return try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<StopArrivals>.self, from: data).list
+    }
+
+    /// `upcoming()` as the server would send it, for a test that mocks the request.
+    static func upcomingData(rewritingStatus rewrite: ([String: Any]) -> [String: Any] = { $0 }) throws -> Data {
         var payload = try #require(
             try JSONSerialization.jsonObject(with: Fixtures.loadData(file: fileName)) as? [String: Any]
         )
@@ -66,7 +72,6 @@ enum StopArrivalsFixture {
         data["entry"] = entry
         payload["data"] = data
 
-        let rewritten = try JSONSerialization.data(withJSONObject: payload)
-        return try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<StopArrivals>.self, from: rewritten).list
+        return try JSONSerialization.data(withJSONObject: payload)
     }
 }

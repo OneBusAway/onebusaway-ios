@@ -17,13 +17,13 @@ import SwiftUI
 struct MapPanelRootView: View {
 
     @StateObject private var coordinator: SheetCoordinator<AppSheetRoute>
-    @ObservedObject private var searchDisplay: MapSearchDisplayModel
+    private let searchDisplay: MapSearchDisplayModel
     @StateObject private var mapViewModel: MapViewModel
-    @StateObject private var layersModel: MapPanelLayersModel
-    @ObservedObject private var stopsObserver: MapStopsObserver
-    @ObservedObject private var tripPlannerDisplay: TripPlannerMapDisplayModel
+    private let layersModel: MapPanelLayersModel
+    private let stopsObserver: MapStopsObserver
+    private let tripPlannerDisplay: TripPlannerMapDisplayModel
     private let tripFocusDisplay: TripFocusMapDisplayModel
-    @ObservedObject private var stopFocusDisplay: StopFocusMapDisplayModel
+    private let stopFocusDisplay: StopFocusMapDisplayModel
     @ObservedObject private var probeController: OnDemandProbeController
 
     /// In `@State` so a rebuilt view keeps the instance the planner's `onChange`
@@ -87,14 +87,14 @@ struct MapPanelRootView: View {
         probeController: OnDemandProbeController
     ) {
         _coordinator = StateObject(wrappedValue: coordinator)
-        _searchDisplay = ObservedObject(wrappedValue: searchDisplayModel)
-        _stopsObserver = ObservedObject(wrappedValue: stopsObserver)
-        _tripPlannerDisplay = ObservedObject(wrappedValue: tripPlannerMapDisplayModel)
+        self.searchDisplay = searchDisplayModel
+        self.stopsObserver = stopsObserver
+        self.tripPlannerDisplay = tripPlannerMapDisplayModel
         self.tripFocusDisplay = tripFocusMapDisplayModel
-        _stopFocusDisplay = ObservedObject(wrappedValue: stopFocusMapDisplayModel)
+        self.stopFocusDisplay = stopFocusMapDisplayModel
         _probeController = ObservedObject(wrappedValue: probeController)
         _mapViewModel = StateObject(wrappedValue: mapViewModel)
-        _layersModel = StateObject(wrappedValue: layersModel)
+        self.layersModel = layersModel
         self.application = application
         self.factory = factory
         self.viewportRecorder = MapViewportRecorder(application: application)

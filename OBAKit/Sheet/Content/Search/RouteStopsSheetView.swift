@@ -87,7 +87,7 @@ struct RouteStopsSheetView: View {
     /// follows the direction on the map: the sheet system rebuilds this view
     /// without the rider leaving, and a direction kept in view state would fall
     /// back to the first one while the map still drew the other.
-    @ObservedObject var displayModel: MapSearchDisplayModel
+    let displayModel: MapSearchDisplayModel
 
     let application: Application
 
@@ -129,6 +129,9 @@ struct RouteStopsSheetView: View {
             onSelectDirection: { select($0) },
             onSelectVehicle: { vehicle in
                 coordinator.push(.tripDetails(TripConvertible(tripDetails: vehicle.trip)))
+            },
+            onSelectAlert: { alert in
+                coordinator.push(.transitAlert(alertID: alert.id))
             }
         )
         .sheet(item: $schedule) { item in
@@ -137,11 +140,11 @@ struct RouteStopsSheetView: View {
     }
 }
 
-/// A route's stops under a title bar with its name and a Close button: one
-/// direction at a time, in travel order, with a picker when the route has more than
-/// one. Shared by the map panel's `RouteStopsSheetView` and the classic layout's
-/// `RouteStopsViewController`, each of which says what a tap does and holds the
-/// direction, since each draws it on its own map.
+/// A route's stops under a title bar with its name, a Close button and a
+/// `SavedRouteButton`: one direction at a time, in travel order, with a picker when
+/// the route has more than one. Shared by the map panel's `RouteStopsSheetView` and
+/// the classic layout's `RouteStopsViewController`, each of which says what a tap
+/// does and holds the direction, since each draws it on its own map.
 struct RouteStopsView: View {
     let stopsForRoute: StopsForRoute
     let application: Application
@@ -165,6 +168,13 @@ struct RouteStopsView: View {
 
     /// Opens the trip a vehicle is running.
     let onSelectVehicle: (RouteVehicle) -> Void
+
+    /// Opens one of the route's service alerts.
+    let onSelectAlert: (AgencyAlert) -> Void
+
+    /// Redraws the list when the store's alerts change. The list looks the
+    /// route's alerts up as it draws, so one that has ended goes then too.
+    @State private var alertsObserver = AgencyAlertsObserver()
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var contrast
@@ -238,6 +248,11 @@ struct RouteStopsView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         SheetDismissButton(.close) { onClose() }
                     }
+                    if let route = stopsForRoute.route {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            SavedRouteButton(route: route, model: application.savedRoutes)
+                        }
+                    }
                 }
         }
     }
@@ -265,6 +280,7 @@ struct RouteStopsView: View {
                         directionPicker(selected: selected)
                     }
                 }
+                serviceAlertsSection
                 if let routeID = Self.scheduleRouteID(for: stopsForRoute, application: application) {
                     Section {
                         Button {
@@ -291,6 +307,43 @@ struct RouteStopsView: View {
                 }
             }
             .searchListChrome()
+            .onAppear { alertsObserver.observe(application.alertsStore) }
+        }
+    }
+
+    /// The alerts active now that name the route, on the whole route or at one
+    /// of its stops: none for a route with none, so the section is left out.
+    @ViewBuilder
+    private var serviceAlertsSection: some View {
+        let alerts = alertsObserver.alerts(forRoute: stopsForRoute.id, in: application.alertsStore)
+        if !alerts.isEmpty {
+            Section {
+                ForEach(alerts) { alert in
+                    Button {
+                        onSelectAlert(alert)
+                    } label: {
+                        HStack {
+                            Label {
+                                Text(alert.displayTitle)
+                                    .foregroundStyle(.primary)
+                                    // No limit at accessibility sizes, where two
+                                    // lines hold a word or two.
+                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                                    .multilineTextAlignment(.leading)
+                            } icon: {
+                                ServiceAlertGlyph()
+                            }
+                            Spacer()
+                            disclosureChevron
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                Text(ServiceAlertList.headerTitle(count: alerts.count))
+            }
+            .textCase(nil)
         }
     }
 

@@ -382,11 +382,17 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
     ///
     /// - Parameter destinationStopID: Where the sharer said they will step off,
     ///   when this came from a shared trip link that named one. See #449.
-    func makeTripController(tripConvertible: TripConvertible, destinationStopID: StopID? = nil) -> TripMapHostViewController {
+    /// - Parameter transferContext: Inbound transfer context when opened from a connecting stop.
+    func makeTripController(
+        tripConvertible: TripConvertible,
+        destinationStopID: StopID? = nil,
+        transferContext: TransferContext? = nil
+    ) -> TripMapHostViewController {
         TripMapHostViewController(
             application: application,
             tripConvertible: tripConvertible,
-            destinationStopID: destinationStopID
+            destinationStopID: destinationStopID,
+            transferContext: transferContext
         )
     }
 
@@ -540,8 +546,12 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
             return true
         case .tripPlanner(let request):
             return StopTripPlannerAction.present(request, application: application, from: context)
-        case .tripDetails(let convertible, let destinationStopID):
-            let tripVC = makeTripController(tripConvertible: convertible, destinationStopID: destinationStopID)
+        case .tripDetails(let convertible, let destinationStopID, let transferContext):
+            let tripVC = makeTripController(
+                tripConvertible: convertible,
+                destinationStopID: destinationStopID,
+                transferContext: transferContext
+            )
             if let target = pushTarget(from: context) {
                 navigate(to: tripVC, from: target)
                 return true

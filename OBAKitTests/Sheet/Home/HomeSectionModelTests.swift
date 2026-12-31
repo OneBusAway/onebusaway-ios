@@ -7,7 +7,6 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import Foundation
 import MapKit
 import Testing
@@ -113,7 +112,85 @@ final class HomeSectionModelTests: OBATestCase {
 
         observer.reset()
 
-        #expect(model.stops.isEmpty)
+        await poll(until: { model.stops.isEmpty }, "the section kept its stops after the reset")
+    }
+
+    /// A settle prunes the stops and moves the center in one turn, and the section
+    /// picks its rows once, from both.
+    @Test @MainActor
+    func `One settle picks the nearest stops once`() async throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let observer = MapStopsObserver(application: application)
+        let model = HomeNearbyStopsSectionModel(observer: observer, limit: 2)
+        let changes = ObservedChangeCounter { _ = model.stops }
+
+        let stops = try Fixtures.loadSomeStops()
+        let last = try #require(stops.last)
+        observer.mapRegionManager(application.mapRegionManager, stopsUpdated: stops)
+        observer.updateViewport(settledRegion(at: last.coordinate))
+
+        let expected = Stop.nearest(stops, to: last.coordinate, limit: 2).map(\.id)
+        let unsettled = observer.stops.prefix(2).map(\.id)
+        try #require(expected != unsettled, "Precondition: the center must decide which stops are picked")
+        await poll(until: { changes.count > 0 }, "the settle never reached the section")
+        #expect(model.stops.map(\.id) == expected)
+        await poll(until: { model.hasSettled }, "the settle was never finished")
+        #expect(changes.count == 1)
+    }
+
+    /// Every pan reaches the section, but the home sheet hears only of new rows.
+    @Test @MainActor
+    func `A settle that keeps the same nearest stops publishes nothing`() async throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let observer = MapStopsObserver(application: application)
+        let stops = try Fixtures.loadSomeStops()
+        let (first, last) = (try #require(stops.first), try #require(stops.last))
+        observer.mapRegionManager(application.mapRegionManager, stopsUpdated: stops)
+        observer.updateViewport(settledRegion(at: first.coordinate))
+        let model = HomeNearbyStopsSectionModel(observer: observer, limit: 1)
+        let changes = ObservedChangeCounter { _ = model.stops }
+
+        // Started after the model's own observation, so it hears of the nudge after it.
+        var heardNudge = false
+        let nudge = observeTracking(
+            appliesInitial: false,
+            track: { _ = observer.viewportCenter },
+            apply: { heardNudge = true }
+        )
+        defer { nudge.cancel() }
+        let nudged = CLLocationCoordinate2D(latitude: first.coordinate.latitude + 1e-7, longitude: first.coordinate.longitude)
+        observer.updateViewport(settledRegion(at: nudged))
+        await poll(until: { heardNudge }, "the nudge was never observed")
+        #expect(changes.count == 0)
+
+        observer.updateViewport(settledRegion(at: last.coordinate))
+        await poll(until: { model.stops.map(\.id) == [last.id] }, "the section never followed the map")
+        #expect(changes.count == 1)
+    }
+
+    /// The observation holds the observer, and must end with the section.
+    @Test @MainActor
+    func `The nearby section and its observer are freed together`() async {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        weak var weakObserver: MapStopsObserver?
+        weak var weakModel: HomeNearbyStopsSectionModel?
+
+        do {
+            let observer = MapStopsObserver(application: application)
+            let model = HomeNearbyStopsSectionModel(observer: observer)
+            weakObserver = observer
+            weakModel = model
+            // Once more round the observation, past the value it starts with.
+            observer.updateViewport(settledRegion(at: TestData.mockSeattleLocation.coordinate))
+            await poll(until: { model.hasSettled }, "the settle never reached the section")
+        }
+
+        await poll(until: { weakModel == nil }, "the observation kept the section alive")
+        await poll(until: { weakObserver == nil }, "the observation kept the stops observer alive")
+    }
+
+    private func settledRegion(at center: CLLocationCoordinate2D) -> MKCoordinateRegion {
+        MKCoordinateRegion(center: center, latitudinalMeters: 50_000, longitudinalMeters: 50_000)
     }
 
     /// Before the first settle there is no center to sort by, so the section
@@ -504,10 +581,9 @@ final class HomeSectionModelTests: OBATestCase {
 
     /// A repeat reload with an unchanged store publishes nothing.
     ///
-    /// `activate()` runs on every sheet re-appearance, and the view model
-    /// forwards each section's `objectWillChange` as its own — so an
-    /// unconditional assignment here would cost a full home-sheet body
-    /// evaluation every time the user returned from a stacked sheet.
+    /// `activate()` runs on every sheet re-appearance, so an unconditional
+    /// assignment here would redraw the section every time the user returned
+    /// from a stacked sheet.
     @Test @MainActor
     func `Recent section does not republish when the store is unchanged`() throws {
         let dataLoader = MockDataLoader(testName: name)
@@ -520,9 +596,7 @@ final class HomeSectionModelTests: OBATestCase {
         let model = HomeRecentStopsSectionModel(application: application)
         try #require(model.stops.isEmpty == false)
 
-        let counter = ChangeCounter()
-        let cancellable = model.objectWillChange.sink { _ in counter.increment() }
-        defer { cancellable.cancel() }
+        let counter = ObservedChangeCounter { _ = (model.stops, model.isEmpty) }
 
         model.reload()
         model.reload()
@@ -550,9 +624,7 @@ final class HomeSectionModelTests: OBATestCase {
         let model = HomeBookmarksSectionModel(application: application, limit: 4)
         try #require(model.rows.count == 2)
 
-        let counter = ChangeCounter()
-        let cancellable = model.objectWillChange.sink { _ in counter.increment() }
-        defer { cancellable.cancel() }
+        let counter = ObservedChangeCounter { _ = (model.rows, model.isEmpty) }
 
         model.refreshSelection()
         model.refreshSelection()
@@ -561,18 +633,6 @@ final class HomeSectionModelTests: OBATestCase {
         _ = try seedBookmarks(count: 1, application: application, startingAt: 2)
         model.refreshSelection()
         #expect(counter.count == 1, "A changed selection must still publish")
-    }
-
-    /// Thread-safe counter — `objectWillChange` delivery isn't actor-isolated.
-    private final class ChangeCounter {
-        private let lock = NSLock()
-        nonisolated(unsafe) private(set) var count: Int = 0
-
-        nonisolated func increment() {
-            lock.lock()
-            defer { lock.unlock() }
-            count += 1
-        }
     }
 
     /// A changed selection re-fetches even inside the staleness window —

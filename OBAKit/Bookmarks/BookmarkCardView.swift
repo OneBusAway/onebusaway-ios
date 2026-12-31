@@ -18,10 +18,17 @@ import OBAKitCore
 struct BookmarkCardView: View {
     let row: BookmarkRowViewModel
 
+    /// Opens one of the row's service alerts, from its alert line.
+    var onSelectAlert: (AgencyAlert) -> Void = { _ in }
+
     @Environment(\.obaFormatters) private var formatters
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The countdown and chip corners, which grow with their text.
     @ScaledMetric(relativeTo: .caption) private var chipCornerRadius: CGFloat = 8
+    /// The route badge's width: `RouteBadgeView`'s 44 points, scaled as it scales them.
+    @ScaledMetric(relativeTo: .body) private var badgeWidth: CGFloat = 44
+    /// The space between the badge and the name.
+    private static let badgeSpacing: CGFloat = 12
     @State private var flashing = false
     @State private var flashDismissal: Task<Void, Never>?
     /// Snapshot of the trip IDs that triggered the current flash. The row is
@@ -89,20 +96,25 @@ struct BookmarkCardView: View {
             } else {
                 primaryRow
             }
+            BookmarkAlertLine(row: row, onSelect: onSelectAlert)
+                // Under the name, as on a stop's row. At accessibility sizes the
+                // badge has a line of its own, so the name starts at the edge.
+                .padding(.leading, isAccessibilitySize ? 0 : badgeWidth + Self.badgeSpacing)
         }
         .onAppear { flashIfNeeded() }
         .onChange(of: row.highlightedTripIDs) { flashIfNeeded() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
-        .accessibilityValue(formatters.accessibilityValue(for: row) ?? "")
+        .accessibilityValue(row.accessibilityValue(base: formatters.accessibilityValue(for: row)))
         .accessibilityIdentifier("bookmark_row")
         .accessibilityAddTraits([.isButton, .updatesFrequently])
+        .serviceAlertActions(row.serviceAlerts, onSelect: onSelectAlert)
     }
 
     // MARK: - Primary Row
 
     private var primaryRow: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: Self.badgeSpacing) {
             RouteBadgeView(
                 routeShortName: row.routeBadgeName,
                 routeColor: routeColor,
@@ -427,6 +439,9 @@ struct BookmarkCardView: View {
 struct StopBookmarkRow: View {
     let row: BookmarkRowViewModel
 
+    /// Opens one of the row's service alerts, from its alert line.
+    var onSelectAlert: (AgencyAlert) -> Void = { _ in }
+
     /// How many departures the row lists.
     static let departureLimit = 3
 
@@ -500,14 +515,16 @@ struct StopBookmarkRow: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 }
+                BookmarkAlertLine(row: row, onSelect: onSelectAlert)
             }
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
-        .accessibilityValue(formatters.accessibilityValue(for: row) ?? "")
+        .accessibilityValue(row.accessibilityValue(base: formatters.accessibilityValue(for: row)))
         .accessibilityIdentifier("bookmark_row")
         .accessibilityAddTraits([.isButton, .updatesFrequently])
+        .serviceAlertActions(row.serviceAlerts, onSelect: onSelectAlert)
     }
 }
 

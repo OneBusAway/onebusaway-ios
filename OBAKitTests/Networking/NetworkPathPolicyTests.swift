@@ -27,8 +27,8 @@ struct NetworkPathPolicyTests {
 
         func isMaglevServer() async throws -> Bool { false }
 
-        func getStopsForAgency(id: String, ifNoneMatch etag: String?) async throws -> StopsForAgencyResult {
-            .stops([], etag: nil)
+        func getStopsForAgency(id: String, ifNoneMatch etag: String?, ifModifiedSince lastModified: String?) async throws -> StopsForAgencyResult {
+            .stops([], etag: nil, lastModified: nil)
         }
     }
 

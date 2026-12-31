@@ -68,6 +68,17 @@ public struct TripStopListModel: Sendable {
         /// The end of the line. Carries the terminal marker on the map and the
         /// end cap on the list's connector.
         public let isTerminal: Bool
+        /// Optional predicted arrival/departure time when real-time data is available.
+        public let predictedDate: Date?
+        /// Optional inbound transfer context when this stop is a transfer connection.
+        public let transferContext: TransferContext?
+
+        /// Feasibility of transferring at this stop when both `transferContext` and a departure time are known.
+        /// Prefers real-time predicted time when available, falling back to scheduled `date`.
+        public var transferFeasibility: TransferContext.Feasibility? {
+            guard let transferContext, let targetDate = predictedDate ?? date else { return nil }
+            return transferContext.feasibility(for: targetDate)
+        }
 
         init(
             id: String,
@@ -75,24 +86,28 @@ public struct TripStopListModel: Sendable {
             name: String,
             coordinate: CLLocationCoordinate2D?,
             date: Date?,
+            predictedDate: Date? = nil,
             isPassed: Bool,
             isVehicleHere: Bool,
             isUserStop: Bool,
             isBoardingStop: Bool = false,
             isOutsideRide: Bool = false,
-            isTerminal: Bool
+            isTerminal: Bool,
+            transferContext: TransferContext? = nil
         ) {
             self.id = id
             self.stopID = stopID
             self.name = name
             self.coordinate = coordinate
             self.date = date
+            self.predictedDate = predictedDate
             self.isPassed = isPassed
             self.isVehicleHere = isVehicleHere
             self.isUserStop = isUserStop
             self.isBoardingStop = isBoardingStop
             self.isOutsideRide = isOutsideRide
             self.isTerminal = isTerminal
+            self.transferContext = transferContext
         }
     }
 
@@ -123,17 +138,28 @@ public struct TripStopListModel: Sendable {
     public static func make(
         convertible: TripConvertible,
         details: TripDetails?,
-        sharedDestinationStopID: StopID?
+        sharedDestinationStopID: StopID? = nil,
+        transferContext: TransferContext? = nil
     ) -> TripStopListModel {
         let departure = convertible.arrivalDeparture
-        let status = convertible.tripStatus
+        let tripStatus = convertible.tripStatus
+        let deviationStatus = details?.status ?? tripStatus
+        let predictedUserStopDate: Date? = {
+            guard let departure, departure.predicted else { return nil }
+            return departure.arrivalDepartureDate
+        }()
+        // Never attach an inbound transfer context to the inbound trip itself.
+        let connectingTransferContext = transferContext?.forConnectingTrip(convertible.tripID)
         return make(
             stopTimes: details?.stopTimes ?? [],
             userStopID: departure?.stopID,
             userStopSequence: departure?.stopSequence,
-            closestStopID: status?.closestStopID,
-            vehicleDistance: status?.activeTripID == convertible.tripID ? status?.distanceAlongTrip : nil,
-            sharedDestinationStopID: sharedDestinationStopID
+            closestStopID: tripStatus?.closestStopID,
+            vehicleDistance: tripStatus?.activeTripID == convertible.tripID ? tripStatus?.distanceAlongTrip : nil,
+            sharedDestinationStopID: sharedDestinationStopID,
+            transferContext: connectingTransferContext,
+            scheduleDeviation: (deviationStatus?.isRealTime == true) ? deviationStatus?.scheduleDeviation : nil,
+            predictedUserStopDate: predictedUserStopDate
         )
     }
 
@@ -143,7 +169,10 @@ public struct TripStopListModel: Sendable {
         userStopSequence: Int?,
         closestStopID: StopID?,
         vehicleDistance: Double? = nil,
-        sharedDestinationStopID: StopID? = nil
+        sharedDestinationStopID: StopID? = nil,
+        transferContext: TransferContext? = nil,
+        scheduleDeviation: TimeInterval? = nil,
+        predictedUserStopDate: Date? = nil
     ) -> TripStopListModel {
         let riderStops: RiderStops? = userStopID.map {
             Self.riderStops(
@@ -179,20 +208,34 @@ public struct TripStopListModel: Sendable {
             vehicleDistance: vehicleDistance,
             userIndex: riderStops?.boardingIndex ?? userIndex
         )
+        let transferIndex = riderStops?.boardingIndex ?? userIndex
 
         let rows = stopTimes.enumerated().map { index, stopTime in
-            Row(
+            let scheduledDate = stopTime.scheduledArrival
+            let isTransferStop = index == transferIndex
+            let predictedDate: Date?
+            if isTransferStop, let predictedUserStopDate {
+                predictedDate = predictedUserStopDate
+            } else if let scheduleDeviation, let scheduledDate {
+                predictedDate = scheduledDate.addingTimeInterval(scheduleDeviation)
+            } else {
+                predictedDate = nil
+            }
+
+            return Row(
                 id: "\(index)-\(stopTime.stopID)",
                 stopID: stopTime.stopID,
                 name: stopTime.stopName,
                 coordinate: stopTime.stopCoordinate,
-                date: stopTime.scheduledArrival,
+                date: scheduledDate,
+                predictedDate: predictedDate,
                 isPassed: vehicleIndex.map { index < $0 } ?? false,
                 isVehicleHere: index == vehicleIndex,
                 isUserStop: index == userIndex,
                 isBoardingStop: index == boardingIndex,
                 isOutsideRide: rideIndices.map { !$0.contains(index) } ?? false,
-                isTerminal: index == stopTimes.count - 1
+                isTerminal: index == stopTimes.count - 1,
+                transferContext: isTransferStop ? transferContext : nil
             )
         }
 

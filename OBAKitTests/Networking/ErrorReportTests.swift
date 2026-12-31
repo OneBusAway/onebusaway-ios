@@ -80,6 +80,18 @@ final class ErrorReportTests {
         #expect(report.cause == .stopNotFound)
     }
 
+    /// A rider can still have a route the agency has since dropped, saved or in
+    /// Shortcuts. `shape` shares the subject, but a missing line isn't a missing route.
+    @Test func `404 on a route means the agency dropped it, but not on a shape`() {
+        let route = report(APIError.requestNotFound(response("stops-for-route/1_1.json", status: 404)))
+        #expect(route.cause == .routeNotFound)
+        #expect(route.title == "Couldn't load the route map")
+        #expect(route.summary == "The agency no longer lists this route.")
+
+        let shape = report(APIError.requestNotFound(response("shape/1_1.json", status: 404)))
+        #expect(shape.cause == .notFound)
+    }
+
     @Test func `500 names the region`() {
         let report = report(APIError.requestFailure(response("stops-for-location.json", status: 500)))
         #expect(report.cause == .serverError)

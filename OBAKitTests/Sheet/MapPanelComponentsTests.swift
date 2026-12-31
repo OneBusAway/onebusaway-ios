@@ -211,4 +211,105 @@ final class MapPanelComponentsTests: OBATestCase {
         let position = MapPanelCameraDriver.initialCameraPosition(application: application)
         #expect(!position.followsUserLocation)
     }
+
+    // MARK: - MapPanelCameraCoordinator
+
+    /// OTPKit frames the same leg or trip again after the rider has moved the map.
+    /// Nothing but the request may be needed for the view to notice: in this host, a
+    /// camera settle doesn't redraw it.
+    @Test func `The trip planner can ask for the same place again and again`() async throws {
+        let camera = try hostCameraCoordinator()
+        let region = MKCoordinateRegion(center: TestData.mockSeattleLocation.coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000)
+
+        for request in 1...3 {
+            let moves = camera.moves
+            camera.factory.tripPlannerMapDisplayModel.setRegion(region, animated: true)
+            await poll(until: { camera.redraw(); return camera.moves > moves }, "request \(request) never moved the map")
+            #expect(camera.moves == moves + 1)
+            #expect(camera.factory.tripPlannerMapDisplayModel.cameraRequest == nil)
+        }
+    }
+
+    @Test func `A search can ask for the same place again and again`() async throws {
+        let camera = try hostCameraCoordinator()
+
+        for request in 1...3 {
+            let moves = camera.moves
+            camera.factory.searchDisplayModel.focus(coordinate: TestData.mockSeattleLocation.coordinate)
+            await poll(until: { camera.redraw(); return camera.moves > moves }, "request \(request) never moved the map")
+            #expect(camera.moves == moves + 1)
+            #expect(camera.factory.searchDisplayModel.cameraTarget == nil)
+        }
+    }
+
+    /// Hosts the coordinator alone, with the models a real panel gives it. The driver
+    /// has no map size, so the launch recenter can't move the camera too.
+    private func hostCameraCoordinator() throws -> HostedCameraCoordinator {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        // Starting the map loads things this test has no use for.
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let panel = MapPanelRootController(application: application)
+        return try HostedCameraCoordinator(panel: panel, factory: #require(panel.factory), scene: testWindowScene())
+    }
+}
+
+/// A window showing only `MapPanelCameraCoordinator`, counting the camera moves it makes.
+@MainActor
+private final class HostedCameraCoordinator {
+    let factory: AppSheetViewFactory
+    private(set) var moves = 0
+    /// Kept because the panel's own view holds the factory.
+    private let panel: MapPanelRootController
+    private let window: UIWindow
+
+    init(panel: MapPanelRootController, factory: AppSheetViewFactory, scene: UIWindowScene) {
+        self.panel = panel
+        self.factory = factory
+        window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+
+        let driver = MapPanelCameraDriver(
+            application: factory.application,
+            mapViewModel: factory.mapViewModel,
+            viewportRecorder: MapViewportRecorder(application: factory.application),
+            mapSize: .zero,
+            visibleRegion: nil,
+            pillHeight: 0,
+            halfScreenHeight: 350,
+            reduceMotion: true,
+            cameraPosition: Binding(get: { .automatic }, set: { [weak self] in self?.record($0) })
+        )
+        window.rootViewController = UIHostingController(rootView: Color.clear.modifier(MapPanelCameraCoordinator(
+            application: factory.application,
+            factory: factory,
+            coordinator: factory.coordinator,
+            mapViewModel: factory.mapViewModel,
+            searchDisplay: factory.searchDisplayModel,
+            stopsObserver: factory.stopsObserver,
+            tripPlannerDisplay: factory.tripPlannerMapDisplayModel,
+            tripFocusDisplay: factory.tripFocusMapDisplayModel,
+            stopFocusDisplay: factory.stopFocusMapDisplayModel,
+            driver: driver
+        )))
+        window.isHidden = false
+        redraw()
+    }
+
+    isolated deinit {
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+
+    /// Both tests ask for a region; a region change in the background frames a rect.
+    private func record(_ position: MapCameraPosition) {
+        if position.region != nil { moves += 1 }
+    }
+
+    /// Runs the view's pending update, which a scene in the background may put off.
+    func redraw() {
+        window.rootViewController?.view.setNeedsLayout()
+        window.layoutIfNeeded()
+    }
 }

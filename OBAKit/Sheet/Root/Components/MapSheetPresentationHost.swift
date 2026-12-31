@@ -121,11 +121,11 @@ struct MapSheetPresentationHost: ViewModifier {
     let factory: AppSheetViewFactory
     @ObservedObject var coordinator: SheetCoordinator<AppSheetRoute>
     @ObservedObject var mapViewModel: MapViewModel
-    @ObservedObject var layersModel: MapPanelLayersModel
-    @ObservedObject var searchDisplay: MapSearchDisplayModel
-    @ObservedObject var tripPlannerDisplay: TripPlannerMapDisplayModel
+    let layersModel: MapPanelLayersModel
+    let searchDisplay: MapSearchDisplayModel
+    let tripPlannerDisplay: TripPlannerMapDisplayModel
     let tripFocusDisplay: TripFocusMapDisplayModel
-    @ObservedObject var stopFocusDisplay: StopFocusMapDisplayModel
+    let stopFocusDisplay: StopFocusMapDisplayModel
     @ObservedObject var probeController: OnDemandProbeController
     let tripPlanEmptyFallback: TripPlanEmptyFallback
     let homeSheetMetrics: HomeSheetMetrics

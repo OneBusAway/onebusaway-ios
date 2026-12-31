@@ -103,7 +103,7 @@
 "common.empty_alert_set.title" = "Нет оповещений";
 
 /* Body for the bookmark empty set indicator. */
-"common.empty_bookmark_set.body" = "Добавьте в закладки остановку или рейс, чтобы быстро открывать их здесь.";
+"common.empty_bookmark_set.body" = "Добавьте в закладки остановку, маршрут или рейс, чтобы быстро открывать их здесь.";
 
 /* Body for the bookmark empty set indicator when the user has a pending migration from the old version of the app. */
 "common.empty_bookmark_set.body_with_pending_migration" = "Откройте вкладку «Ещё» > «Настройки» > «Перенести данные», чтобы ваши закладки появились здесь.";
@@ -817,6 +817,9 @@
 
 /* One-line toast text: the server is getting too many requests. The substituted value is the app name. */
 "error_report.summary.rate_limited_fmt" = "Приложение %@ перегружено.";
+
+/* One-line toast text: the rider opened a route that the transit agency has removed or renumbered. */
+"error_report.summary.route_not_found" = "Перевозчик больше не указывает этот маршрут.";
 
 /* One-line toast text: the regional server returned an internal error. The substituted value is the region name, e.g. 'Puget Sound'. */
 "error_report.summary.server_error_fmt" = "На сервере региона %@ возникла проблема.";

@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Observation
 import OBAKitCore
 
 /// The home sheet's service alerts: the agencies' recent high-severity alerts,
@@ -15,9 +16,18 @@ import OBAKitCore
 ///
 /// Read from `AgencyAlertsStore`, which fetches on its own schedule.
 @MainActor
-final class HomeAlertsSectionModel: NSObject, ObservableObject, AgencyAlertsDelegate {
+@Observable
+final class HomeAlertsSectionModel: NSObject, AgencyAlertsDelegate {
 
-    @Published private(set) var alerts: [AgencyAlert] = []
+    private(set) var alerts: [AgencyAlert] = [] {
+        didSet {
+            if isEmpty != alerts.isEmpty { isEmpty = alerts.isEmpty }
+        }
+    }
+
+    /// Whether the section has nothing to show; see
+    /// `HomeSheetViewModel.visibleSections`.
+    private(set) var isEmpty = true
 
     private let alertsStore: AgencyAlertsStore
 

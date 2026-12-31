@@ -11,8 +11,9 @@ import Combine
 import Foundation
 import MapKit
 import OBAKitCore
+import Observation
 
-/// Bridges `MapRegionManager`'s `stopsUpdated` callback to `@Published` arrays
+/// Bridges `MapRegionManager`'s `stopsUpdated` callback to observable arrays
 /// a SwiftUI `Map` can render (stops + bookmarks).
 ///
 /// The rendered set **accumulates** across settles (like the UIKit map, until
@@ -20,7 +21,8 @@ import OBAKitCore
 /// last viewport plus a count cap. Deliberately separate from
 /// `mapRegionManager.stops`, which holds only the latest region.
 @MainActor
-final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, RegionsServiceDelegate {
+@Observable
+final class MapStopsObserver: NSObject, MapRegionDelegate, RegionsServiceDelegate {
 
     /// A stop with its precomputed labels, so the `Map` builder needn't filter or
     /// format per body eval. `body` re-runs on any state change — including the
@@ -36,16 +38,16 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
     }
 
     /// The accumulated, pruned, id-sorted render set the `Map` draws.
-    @Published private(set) var stops: [Stop] = [] {
+    private(set) var stops: [Stop] = [] {
         didSet { rebuildRenderStops() }
     }
 
     /// Non-bookmarked, labeled stops, rebuilt only on stop/bookmark changes.
-    @Published private(set) var renderStops: [RenderStop] = []
+    private(set) var renderStops: [RenderStop] = []
 
     /// Bookmarks for the current region, deduped by stop (last wins). Decoded
     /// once here rather than per-pin in the annotation builder.
-    @Published private(set) var bookmarks: [Bookmark] = []
+    private(set) var bookmarks: [Bookmark] = []
 
     /// IDs of bookmarked stops, so regular stop pins can exclude them.
     private(set) var bookmarkedStopIDs: Set<StopID> = []
@@ -67,15 +69,19 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
     private let renderCap: Int
 
     /// Accumulated stops keyed by ID — the render set before publishing.
-    private var accumulated: [StopID: Stop] = [:]
+    @ObservationIgnored private var accumulated: [StopID: Stop] = [:]
 
     /// Last settled viewport, the prune reference. Nil = no prune (set grows).
-    private var viewport: MKCoordinateRegion?
+    @ObservationIgnored private var viewport: MKCoordinateRegion?
 
     /// Center of the last settled viewport, published so the home sheet's
     /// nearby section can order stops by it. Nil until the first settle, and
     /// cleared on `reset()` so a stale center never outlives its render set.
-    @Published private(set) var viewportCenter: CLLocationCoordinate2D?
+    private(set) var viewportCenter: CLLocationCoordinate2D?
+
+    /// `viewportCenter`, for a view that uses it once: reading this in a body
+    /// doesn't have the view follow the camera.
+    var unobservedViewportCenter: CLLocationCoordinate2D? { viewport?.center }
 
     /// True once the map has reported a settled camera, through *either* branch
     /// of `MapPanelRootView.onMapCameraChange` — a zoomed-in settle or a
@@ -87,10 +93,10 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
     /// branches count: a map parked at region-level zoom never settles into
     /// `updateViewport(_:)`, and that's exactly a case where the empty state is
     /// the correct thing to show.
-    @Published private(set) var hasSettledOnce = false
+    private(set) var hasSettledOnce = false
 
     private let application: Application
-    private var bookmarksChangeTask: Task<Void, Never>?
+    @ObservationIgnored private var bookmarksChangeTask: Task<Void, Never>?
 
     init(
         application: Application,
@@ -148,11 +154,11 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
             hasSettledOnce = true
         }
         // Guarded for the same reason `updateViewport(_:)` hand-rolls its
-        // comparison: `CLLocationCoordinate2D` isn't `Equatable`, so `@Published`
-        // won't drop a nil-over-nil write. `MapPanelRootView` calls `reset()` on
-        // *every* settle while zoomed out, not just on the zoom-out transition,
-        // so an unguarded clear would fire `objectWillChange` on each pan and
-        // cascade into the nearby section and the whole home sheet.
+        // comparison: `CLLocationCoordinate2D` isn't `Equatable`, so a
+        // nil-over-nil write would still notify. `MapPanelRootView` calls
+        // `reset()` on *every* settle while zoomed out, not just on the zoom-out
+        // transition, so an unguarded clear would have the nearby section sort
+        // its stops again on each pan.
         if viewportCenter != nil {
             viewportCenter = nil
         }
@@ -169,10 +175,9 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
         if !hasSettledOnce {
             hasSettledOnce = true
         }
-        // `CLLocationCoordinate2D` isn't `Equatable`, so `@Published` can't drop a
-        // same-value write for us. Comparing by hand is what keeps a re-fired
-        // settle from firing `objectWillChange` — and with it a `MapPanelRootView`
-        // body eval and a full re-sort of the nearby section — for no change.
+        // `CLLocationCoordinate2D` isn't `Equatable`, so a same-value write would
+        // still notify. Comparing by hand is what keeps a re-fired settle from a
+        // full re-sort of the nearby section for no change.
         if viewportCenter?.latitude != region.center.latitude
             || viewportCenter?.longitude != region.center.longitude {
             viewportCenter = region.center

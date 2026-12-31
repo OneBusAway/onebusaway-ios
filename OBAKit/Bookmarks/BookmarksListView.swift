@@ -34,6 +34,9 @@ struct BookmarksNavigationHandler {
     let refresh: () async -> Void
     /// Lazily builds the row long-press stop-page preview.
     let makeStopPreview: (StopID) -> AnyView
+    /// Opens a service alert from a row's alert line, context menu or
+    /// VoiceOver actions.
+    var showAlert: (AgencyAlert) -> Void = { _ in }
 }
 
 /// Thin hosting wrapper for `BookmarksListView`, mirroring `StopPageRootView`:
@@ -55,7 +58,7 @@ struct BookmarksRootView: View {
 }
 
 /// The Bookmarks tab: collapsible group sections of trip-bookmark cards and
-/// whole-stop bookmark rows.
+/// whole-stop bookmark rows, then the rider's saved routes.
 struct BookmarksListView: View {
     @ObservedObject var viewModel: BookmarksViewModel
     let navigation: BookmarksNavigationHandler
@@ -78,7 +81,7 @@ struct BookmarksListView: View {
     var presentation: Presentation = .tab
 
     var body: some View {
-        if viewModel.sections.isEmpty {
+        if viewModel.sections.isEmpty && viewModel.savedRoutes.routes.isEmpty {
             let empty = viewModel.emptyState
             EmptyStateView(title: empty.title, description: empty.body, systemImage: "bookmark")
         } else {
@@ -122,8 +125,20 @@ struct BookmarksListView: View {
                     }
                 } header: {
                     if let title = section.title {
-                        sectionHeader(section, title: title)
+                        sectionHeader(id: section.id, title: title, collapsed: viewModel.isCollapsed(section))
                     }
+                }
+            }
+
+            if !viewModel.savedRoutes.routes.isEmpty {
+                let id = BookmarksViewModel.savedRoutesSectionID
+                let collapsed = viewModel.isCollapsed(sectionID: id)
+                Section {
+                    if !collapsed {
+                        SavedRouteRows(model: viewModel.savedRoutes)
+                    }
+                } header: {
+                    sectionHeader(id: id, title: SavedRouteRows.sectionTitle, collapsed: collapsed)
                 }
             }
         }
@@ -132,11 +147,10 @@ struct BookmarksListView: View {
 
     // MARK: - Section Header
 
-    private func sectionHeader(_ section: BookmarkListSection, title: String) -> some View {
-        let collapsed = viewModel.isCollapsed(section)
-        return Button {
+    private func sectionHeader(id: String, title: String, collapsed: Bool) -> some View {
+        Button {
             withAnimation {
-                viewModel.toggleSectionCollapsed(section.id)
+                viewModel.toggleSectionCollapsed(id)
             }
         } label: {
             HStack {
@@ -163,9 +177,9 @@ struct BookmarksListView: View {
     private func bookmarkRow(_ row: BookmarkRowViewModel) -> some View {
         Group {
             if row.isTripBookmark {
-                BookmarkCardView(row: row)
+                BookmarkCardView(row: row, onSelectAlert: navigation.showAlert)
             } else {
-                StopBookmarkRow(row: row)
+                StopBookmarkRow(row: row, onSelectAlert: navigation.showAlert)
             }
         }
         .contentShape(Rectangle())
@@ -194,6 +208,12 @@ struct BookmarksListView: View {
 
     @ViewBuilder
     private func contextMenuItems(for row: BookmarkRowViewModel) -> some View {
+        if !row.serviceAlerts.isEmpty {
+            Section {
+                ServiceAlertMenuItems(alerts: row.serviceAlerts, onSelect: navigation.showAlert)
+            }
+        }
+
         // Track is gated on isTripBookmark and loaded arrival data in addition
         // to the system setting — the legacy menu offered it on stop bookmarks
         // and still-loading rows too, where starting an activity always failed

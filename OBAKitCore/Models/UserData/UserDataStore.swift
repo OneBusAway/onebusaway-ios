@@ -13,14 +13,15 @@ import MapKit
 /// `UserDataStore` is a repository for the user's data, such as bookmarks, and recent stops.
 ///
 /// This protocol composes focused domain repositories (`BookmarksStoreProtocol`,
-/// `RecentStopsStoreProtocol`, `ProximityAlertsStoreProtocol`, `SurveyStateStoreProtocol`,
-/// `TabStateStoreProtocol`) alongside general user preferences, and is designed to support
+/// `RecentStopsStoreProtocol`, `ProximityAlertsStoreProtocol`, `SavedRoutesStoreProtocol`,
+/// `SurveyStateStoreProtocol`, `TabStateStoreProtocol`) alongside general user preferences, and is designed to support
 /// pluggable data storage layers ranging from `UserDefaults` to custom persistence systems.
 @objc(OBAUserDataStore)
 public protocol UserDataStore:
     BookmarksStoreProtocol,
     RecentStopsStoreProtocol,
     ProximityAlertsStoreProtocol,
+    SavedRoutesStoreProtocol,
     SurveyStateStoreProtocol,
     TabStateStoreProtocol {
 

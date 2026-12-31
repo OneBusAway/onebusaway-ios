@@ -215,4 +215,51 @@ final class OBABackupArchiveTests: OBATestCase {
         let restoredNames = targetStore.bookmarksInGroup(group).map(\.name)
         #expect(restoredNames == ["First Stop", "Second Stop"])
     }
+
+    // MARK: - Saved routes
+
+    private func savedRoute(_ id: RouteID, _ shortName: String, agencyName: String? = nil) throws -> SavedRoute {
+        SavedRoute(regionIdentifier: 1, route: try RouteEntityMappingTests.makeRoute(id: id, shortName: shortName, agencyName: agencyName))
+    }
+
+    @Test func `Saved routes come back from a backup, and one already here keeps its copy`() throws {
+        let (sourceDefaults, sourceSuite) = makeDefaults()
+        let (targetDefaults, targetSuite) = makeDefaults()
+        defer {
+            UserDefaults().removePersistentDomain(forName: sourceSuite)
+            UserDefaults().removePersistentDomain(forName: targetSuite)
+        }
+        let source = UserDefaultsStore(userDefaults: sourceDefaults)
+        source.add(savedRoute: try savedRoute("1_44", "44 old"))
+        source.add(savedRoute: try savedRoute("1_8", "8", agencyName: "Metro Transit"))
+        let data = try OBABackupArchive.export(from: source, customRegions: []).encodedJSONData()
+        let archive = try OBABackupArchive.decode(from: data)
+
+        let target = UserDefaultsStore(userDefaults: targetDefaults)
+        target.add(savedRoute: try savedRoute("1_44", "44 new"))
+        target.add(savedRoute: try savedRoute("1_9", "9"))
+        try archive.restore(into: target, mode: .merge)
+        #expect(target.savedRoutes.map(\.route.shortName) == ["44 new", "9", "8"])
+        #expect(target.savedRoutes.last?.route.agency?.name == "Metro Transit")
+
+        try archive.restore(into: target, mode: .replace)
+        #expect(target.savedRoutes.map(\.route.shortName) == ["44 old", "8"])
+    }
+
+    /// Archives from before routes could be saved have no such key. They say
+    /// nothing about saved routes, so even replacing keeps the rider's.
+    @Test func `A backup from before saved routes leaves them alone`() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let store = UserDefaultsStore(userDefaults: defaults)
+        let exported = try OBABackupArchive.export(from: store, customRegions: []).encodedJSONData()
+        var old = try #require(try JSONSerialization.jsonObject(with: exported) as? [String: Any])
+        try #require(old.removeValue(forKey: "savedRoutes") != nil)
+        let archive = try OBABackupArchive.decode(from: JSONSerialization.data(withJSONObject: old))
+        store.add(savedRoute: try savedRoute("1_44", "44"))
+
+        try archive.restore(into: store, mode: .replace)
+
+        #expect(store.savedRoutes.map(\.route.id) == ["1_44"])
+    }
 }

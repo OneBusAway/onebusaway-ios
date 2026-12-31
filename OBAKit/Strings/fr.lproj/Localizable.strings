@@ -138,6 +138,9 @@
 /* VoiceOver suffix announcing that a bookmark row is pinned. */
 "bookmarks_controller.pinned.a11y_label" = "Épinglé";
 
+/* Header of the Bookmarks list section holding the transit routes the rider saved, shown below the bookmarked stops and trips. */
+"bookmarks_controller.routes_section.title" = "Lignes";
+
 /* A menu item that allows the user to sort their bookmarks by distance from the user. */
 "bookmarks_controller.sort_menu.sort_by_distance" = "Trier par distance";
 
@@ -1638,6 +1641,9 @@
 /* Message displayed when a new bookmark is created. */
 "stops_controller.created_new_bookmark" = "Favori ajouté";
 
+/* Spoken by VoiceOver after the rider deletes a saved route's bookmark from the route's page. */
+"stops_controller.deleted_bookmark" = "Favori supprimé";
+
 /* A menu item on a Stop page that toggles the visible list of transit vehicles from a filtered list to all of the list items. e.g. a stop serves routes 1, 2, and 3. The user has filtered the stop to only show route 3. Chooosing this item will show 1, 2, and 3 again. */
 "stops_controller.filter.all_routes" = "Toutes les lignes";
 
@@ -2556,3 +2562,6 @@
 "settings_controller.backup_section.export" = "Exporter l’archive de sauvegarde";
 "settings_controller.backup_section.import" = "Importer l’archive de sauvegarde";
 "settings_controller.backup_section.import_success" = "Sauvegarde restaurée.";
+"trip.transfer.comfortable_fmt" = "Correspondance en %d min";
+"trip.transfer.tight_fmt" = "Correspondance serrée en %d min";
+"trip.transfer.missed" = "Correspondance manquée";

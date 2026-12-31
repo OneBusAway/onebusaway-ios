@@ -70,6 +70,10 @@ class RouteStopsViewController: UIViewController, AppContext {
                 guard let self else { return }
                 let trip = application.viewRouter.makeTripController(tripConvertible: TripConvertible(tripDetails: vehicle.trip))
                 application.viewRouter.navigate(to: trip, from: self)
+            },
+            onSelectAlert: { [weak self] alert in
+                guard let self else { return }
+                self.application.viewRouter.navigateTo(alert: alert, from: self)
             }
         )
     }

@@ -70,4 +70,21 @@ final class RegionalAlertsModelOperationTests: OBATestCase {
         #expect(cachedAlerts.count == initialAlerts.count)
         #expect(cachedAlerts.map(\.id) == initialAlerts.map(\.id))
     }
+
+    @Test func `getAlertsWithFailureTracking deduplicates duplicate agencies while preserving getAlerts concatenation`() async throws {
+        let dataLoader = (restService.dataLoader as! MockDataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+
+        let agencies = try! Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
+        let agencyOne = try #require(agencies.first(where: { $0.agencyID == "1" }))
+        let singleCount = await restService.getAlerts(agency: agencyOne).count
+
+        let concatenated = await restService.getAlerts(agencies: [agencyOne, agencyOne])
+        #expect(concatenated.count == singleCount * 2)
+
+        let tracked = await restService.getAlertsWithFailureTracking(agencies: [agencyOne, agencyOne])
+        #expect(tracked.alerts.count == singleCount)
+        #expect(tracked.failedAgencyIDs.isEmpty)
+    }
 }

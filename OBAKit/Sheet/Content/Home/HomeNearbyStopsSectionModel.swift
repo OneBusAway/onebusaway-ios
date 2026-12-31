@@ -7,8 +7,8 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import CoreLocation
+import Observation
 import OBAKitCore
 
 /// The home sheet's nearby-stops preview: the few stops closest to the map's
@@ -20,9 +20,15 @@ import OBAKitCore
 /// the sake of four rows. This costs no network requests at all — it re-slices
 /// stops the map has already loaded.
 @MainActor
-final class HomeNearbyStopsSectionModel: ObservableObject {
+@Observable
+final class HomeNearbyStopsSectionModel {
 
-    @Published private(set) var stops: [Stop] = []
+    private(set) var stops: [Stop] = []
+
+    /// Whether the map's camera has settled at least once. Set after the `stops`
+    /// that came with the settle, so whoever hears it never pairs it with an
+    /// older, empty list.
+    private(set) var hasSettled = false
 
     private let observer: MapStopsObserver
     private let limit: Int
@@ -30,22 +36,32 @@ final class HomeNearbyStopsSectionModel: ObservableObject {
     /// The map's center, which `stops` are nearest to. `nil` before the map
     /// first settles.
     var viewportCenter: CLLocationCoordinate2D? { observer.viewportCenter }
-    private var cancellables = Set<AnyCancellable>()
+    @ObservationIgnored private var observerTask: Task<Void, Never>?
 
     init(observer: MapStopsObserver, limit: Int = HomeSheetSection.itemLimit) {
         self.observer = observer
         self.limit = limit
 
-        observer.$stops
-            .combineLatest(observer.$viewportCenter)
-            .sink { [weak self] stops, center in
-                self?.rebuild(stops: stops, center: center)
+        // One snapshot of all three: a settle changes them together, and gets one
+        // rebuild, a turn later.
+        observerTask = observeTracking(
+            track: { (stops: observer.stops, center: observer.viewportCenter, hasSettled: observer.hasSettledOnce) },
+            apply: { [weak self] snapshot in
+                guard let self else { return }
+                rebuild(stops: snapshot.stops, center: snapshot.center)
+                if snapshot.hasSettled, !hasSettled {
+                    hasSettled = true
+                }
             }
-            .store(in: &cancellables)
+        )
     }
 
-    /// `combineLatest` emits on subscribe, so the initial state is set by the
-    /// sink above rather than duplicated here.
+    isolated deinit {
+        observerTask?.cancel()
+    }
+
+    /// `observeTracking` applies the current values at once, so the initial state
+    /// is set above rather than duplicated here.
     private func rebuild(stops: [Stop], center: CLLocationCoordinate2D?) {
         // With no settle yet, the observer's id ordering is arbitrary but stable,
         // which beats rendering an empty section for the frame or two before

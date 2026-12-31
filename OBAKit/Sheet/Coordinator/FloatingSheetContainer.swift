@@ -303,17 +303,74 @@ private extension View {
 
 // MARK: - Placement and bars
 
+/// Sets the iPad side panel's width. Left to itself, the system gives
+/// the panel a form sheet's width, 580 points: half of a 10-inch iPad's map.
+///
+/// This is `preferredContentSize` on the sheet's own controller because SwiftUI's
+/// `presentationSizing(_:)` only reaches the bottom sheet of the pile: as of iOS
+/// 27.3 it's never consulted for a sheet with detents presented from another sheet.
+/// The bottom sheet needs `LeadingPanelSizing` as well, or SwiftUI writes its own
+/// 580 points back over this when the sheet's route changes.
+///
+/// Only for iPad; see `isSupported`. In a compact-width iPad window the sheet spans
+/// the window whatever this says.
+struct LeadingPanelWidth: UIViewControllerRepresentable {
+    /// An iPhone's width, which every sheet in the pile is already laid out for.
+    ///
+    /// The height is the system's own. It only shows in a sheet whose one detent is
+    /// `.large`, such as search; otherwise the detents decide. It can't be zero, or
+    /// UIKit ignores the whole size.
+    static let panelSize = CGSize(width: 375, height: 640)
+
+    /// iPhones keep the system's width. UIKit would follow this one in landscape,
+    /// taking iPhone Pro Max's sheets from 540 points to 375 and iPhone Duo's from 653.
+    static var isSupported: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            applyPanelSize()
+        }
+
+        func applyPanelSize() {
+            var sheet: UIViewController = self
+            while let parent = sheet.parent { sheet = parent }
+            guard sheet.presentingViewController != nil else { return }
+            sheet.preferredContentSize = LeadingPanelWidth.panelSize
+        }
+    }
+}
+
+/// The same size, for the sheet SwiftUI does size; see `LeadingPanelWidth`.
+private struct LeadingPanelSizing: PresentationSizing {
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+        ProposedViewSize(LeadingPanelWidth.panelSize)
+    }
+}
+
 private extension View {
     /// On iOS 27, puts the panel on the leading edge where there's room for it,
     /// as Maps does. In regular width a detented `.sheet` is otherwise a form
     /// sheet: a card floating in the middle of the map, which clips its content
     /// when collapsed and covers what the rider is looking at when expanded.
     /// `presentationCompactAdaptation(.none)` doesn't change that. Earlier iPads
-    /// get the classic interface instead; see `MapPanelAvailability`.
+    /// get the classic interface instead; see `MapPanelAvailability`. See
+    /// `LeadingPanelWidth` for the width on iPad.
     @ViewBuilder
     func leadingPanelPlacement() -> some View {
         if #available(iOS 27.0, *) {
-            self.presentationPlacement(.leading)
+            if LeadingPanelWidth.isSupported {
+                self
+                    .presentationPlacement(.leading)
+                    .presentationSizing(LeadingPanelSizing())
+                    .background { LeadingPanelWidth().allowsHitTesting(false).accessibilityHidden(true) }
+            } else {
+                self.presentationPlacement(.leading)
+            }
         } else {
             self
         }

@@ -60,8 +60,15 @@ actor FakeStopsForAgencyFetcher: StopsForAgencyFetching {
         return maglev
     }
 
-    func getStopsForAgency(id: String, ifNoneMatch etag: String?) async throws -> StopsForAgencyResult {
-        calls.append(etag.map { "stops \(id) if-none-match \($0)" } ?? "stops \(id)")
+    func getStopsForAgency(id: String, ifNoneMatch etag: String?, ifModifiedSince lastModified: String?) async throws -> StopsForAgencyResult {
+        var parts = ["stops", id]
+        if let etag {
+            parts.append("if-none-match \(etag)")
+        }
+        if let lastModified {
+            parts.append("if-modified-since \(lastModified)")
+        }
+        calls.append(parts.joined(separator: " "))
         if heldAgency == id {
             heldAgency = nil
             isHolding = true

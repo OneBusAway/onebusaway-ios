@@ -7,7 +7,6 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import Foundation
 import MapKit
 import Testing
@@ -303,21 +302,25 @@ final class RouteVehiclesDisplayTests: OBATestCase {
         display.updateZoom(visibleMapRectHeight: threshold * 2)
         let route = try route40()
         display.show(stopsForRoute: route, owner: .routeStops(route))
-        var published = 0
-        let sink = display.objectWillChange.sink { published += 1 }
-        defer { sink.cancel() }
+        let changes = ObservedChangeCounter {
+            _ = display.display
+            _ = display.showsRouteStops
+            _ = display.suppressesAmbientStops
+            _ = display.cameraTarget
+            _ = display.owner
+        }
 
         display.updateZoom(visibleMapRectHeight: threshold * 4)
         display.updateZoom(visibleMapRectHeight: threshold + 1)
         #expect(!display.showsRouteStops)
-        #expect(published == 0)
+        #expect(changes.count == 0)
         display.updateZoom(visibleMapRectHeight: threshold)
         #expect(display.showsRouteStops)
         display.updateZoom(visibleMapRectHeight: threshold / 2)
         display.updateZoom(visibleMapRectHeight: threshold * 2)
         #expect(!display.showsRouteStops)
         // Once per crossing, not per camera settle.
-        #expect(published == 2)
+        #expect(changes.count == 2)
 
         display.updateZoom(visibleMapRectHeight: threshold / 2)
         display.clear()
@@ -349,7 +352,7 @@ final class RouteVehiclesDisplayTests: OBATestCase {
 
         #expect(coordinator.stackedRoutes.count == 2)
         #expect(coordinator.stackedRoutes.first == owner)
-        guard case .tripDetails(let trip, _) = coordinator.stackedRoutes.last else {
+        guard case .tripDetails(let trip, _, _) = coordinator.stackedRoutes.last else {
             Issue.record("Expected the vehicle's trip on top of the route")
             return
         }

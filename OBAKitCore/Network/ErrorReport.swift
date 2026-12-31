@@ -108,6 +108,7 @@ public struct ErrorReport: Sendable {
         case invalidResponseData
         case tripNotFound
         case stopNotFound
+        case routeNotFound
         case notFound
         case offline
         case cellularDataRestricted
@@ -335,10 +336,13 @@ public struct ErrorReport: Sendable {
         case .serverError: return .serverError
         case .serverUnavailable: return .serverUnavailable
         case .invalidResponseData, .invalidContentType, .noResponseBody: return .invalidResponseData
-        case .requestNotFound:
+        case .requestNotFound(let response):
             switch subject {
             case .livePosition: return .tripNotFound
             case .arrivalTimes: return .stopNotFound
+            // `shape` is about the route map too, but a trip can lose its line
+            // while its route is still listed.
+            case .routeMap where response.url?.path.contains("stops-for-route") == true: return .routeNotFound
             default: return .notFound
             }
         case .networkFailure(let inner):
@@ -402,6 +406,8 @@ public struct ErrorReport: Sendable {
             return OBALoc("error_report.summary.trip_not_found", value: "This trip has ended.", comment: "One-line toast text: the trip has finished or was removed from today's service.")
         case .stopNotFound:
             return OBALoc("error_report.summary.stop_not_found", value: "This stop isn't in service.", comment: "One-line toast text: the agency no longer lists this stop.")
+        case .routeNotFound:
+            return OBALoc("error_report.summary.route_not_found", value: "The agency no longer lists this route.", comment: "One-line toast text: the rider opened a route that the transit agency has removed or renumbered.")
         case .notFound:
             return OBALoc("error_report.summary.not_found", value: "The server doesn't have it.", comment: "One-line toast text: the server has no record of the thing that was requested.")
         case .offline:
@@ -448,7 +454,7 @@ public struct ErrorReport: Sendable {
             return OBALoc("error_report.explanation.trip_not_found", value: "This trip has finished its run or was removed from today's service, so there's no live position to show.", comment: "Explanation of an error where the server no longer has the requested trip.")
         case .stopNotFound:
             return OBALoc("error_report.explanation.stop_not_found", value: "The agency no longer lists this stop. It may have moved or closed.", comment: "Explanation of an error where the server no longer has the requested stop.")
-        case .notFound:
+        case .notFound, .routeNotFound:
             return OBALoc("error_report.explanation.not_found", value: "The server doesn't have what was requested. It may have been removed or renamed.", comment: "Explanation of a 404 Not Found error for something other than a stop or trip.")
         case .offline:
             return OBALoc("error_report.explanation.offline", value: "Your phone isn't connected to the internet. Information will update again when the connection returns.", comment: "Explanation of an error where the device has no internet connection.")

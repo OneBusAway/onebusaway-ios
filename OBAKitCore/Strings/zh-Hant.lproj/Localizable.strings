@@ -103,7 +103,7 @@
 "common.empty_alert_set.title" = "沒有警示";
 
 /* Body for the bookmark empty set indicator. */
-"common.empty_bookmark_set.body" = "將站牌或班次加入書籤，即可在此快速取用。";
+"common.empty_bookmark_set.body" = "將站牌、路線或班次加入書籤，即可在此快速取用。";
 
 /* Body for the bookmark empty set indicator when the user has a pending migration from the old version of the app. */
 "common.empty_bookmark_set.body_with_pending_migration" = "前往「更多」標籤頁 >「設定」>「轉移資料」，即可在此看到您的書籤。";
@@ -817,6 +817,9 @@
 
 /* One-line toast text: the server is getting too many requests. The substituted value is the app name. */
 "error_report.summary.rate_limited_fmt" = "%@ 目前忙碌中。";
+
+/* One-line toast text: the rider opened a route that the transit agency has removed or renumbered. */
+"error_report.summary.route_not_found" = "營運機構已不再列出此路線。";
 
 /* One-line toast text: the regional server returned an internal error. The substituted value is the region name, e.g. 'Puget Sound'. */
 "error_report.summary.server_error_fmt" = "%@ 伺服器發生問題。";
