@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Observation
 import OBAKitCore
 import WidgetKit
 
@@ -22,12 +23,21 @@ import WidgetKit
 ///
 /// Subclasses `NSObject` to adopt `BookmarkDataDelegate`.
 @MainActor
-final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataDelegate {
+@Observable
+final class HomeBookmarksSectionModel: NSObject, BookmarkDataDelegate {
 
-    @Published private(set) var rows: [BookmarkRowViewModel] = []
+    private(set) var rows: [BookmarkRowViewModel] = [] {
+        didSet {
+            if isEmpty != rows.isEmpty { isEmpty = rows.isEmpty }
+        }
+    }
+
+    /// Whether the section has nothing to show; see
+    /// `HomeSheetViewModel.visibleSections`.
+    private(set) var isEmpty = true
 
     /// The bookmarks a fetch is scoped to. Read by the loader's provider.
-    private(set) var selection: [Bookmark] = []
+    @ObservationIgnored private(set) var selection: [Bookmark] = []
 
     private let application: Application
     private let limit: Int
@@ -40,12 +50,12 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
     /// failed-batch retry path below, which can't be observed from the outside
     /// otherwise. `@testable import` reaches it; the framework's public surface
     /// doesn't grow for a test.
-    private(set) var loader: BookmarkDataLoader!
+    @ObservationIgnored private(set) var loader: BookmarkDataLoader!
 
-    private var lastFetchDate: Date?
+    @ObservationIgnored private var lastFetchDate: Date?
     /// The window the last `loadIfNeeded()` gated on, for the failed-batch backoff.
-    private var lastStaleAfter: TimeInterval?
-    private var lastFetchedRegionID: Int?
+    @ObservationIgnored private var lastStaleAfter: TimeInterval?
+    @ObservationIgnored private var lastFetchedRegionID: Int?
     private let currentDate: () -> Date
 
     /// How long after a failed batch the next activation may retry it.
@@ -238,7 +248,7 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
 
     /// Whether the batch in flight brought any arrivals. A cancelled or empty
     /// batch ends too, and has nothing to hand the widget or Live Activities.
-    private var batchDeliveredArrivals = false
+    @ObservationIgnored private var batchDeliveredArrivals = false
 
     /// `bookmark`'s arrivals, or nil when this section hasn't loaded them: it
     /// only fetches the bookmarks it shows.

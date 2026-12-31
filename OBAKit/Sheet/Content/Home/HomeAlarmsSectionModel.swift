@@ -9,6 +9,7 @@
 
 import Combine
 import Foundation
+import Observation
 import OBAKitCore
 
 /// The home sheet's Alarms section: the alarms the rider has set, at the top of
@@ -17,7 +18,8 @@ import OBAKitCore
 /// Backed by `UserDataStore`, so reading it costs no network requests. Deleting
 /// one goes to the server first, through `AlarmRemover`.
 @MainActor
-final class HomeAlarmsSectionModel: ObservableObject {
+@Observable
+final class HomeAlarmsSectionModel {
 
     /// An alarm with the deep link that reopens its trip.
     struct Item: Identifiable {
@@ -28,7 +30,15 @@ final class HomeAlarmsSectionModel: ObservableObject {
 
     /// The alarms still due that a row can open the trip for, in the store's
     /// order. An alarm stored without its deep link has nowhere to go.
-    @Published private(set) var alarms: [Item] = []
+    private(set) var alarms: [Item] = [] {
+        didSet {
+            if isEmpty != alarms.isEmpty { isEmpty = alarms.isEmpty }
+        }
+    }
+
+    /// Whether the section has nothing to show; see
+    /// `HomeSheetViewModel.visibleSections`.
+    private(set) var isEmpty = true
 
     /// The section's title, which the UIKit Recent tab's Alarms section uses too.
     static var title: String {
@@ -37,11 +47,11 @@ final class HomeAlarmsSectionModel: ObservableObject {
 
     /// The alarm whose trip is loading, so its row shows a spinner and a
     /// second tap doesn't load it again.
-    @Published private(set) var openingAlarm: URL?
+    private(set) var openingAlarm: URL?
 
     private let application: Application
     private let pendingDeletions: PendingAlarmDeletions
-    private var alarmFiredCancellable: AnyCancellable?
+    @ObservationIgnored private var alarmFiredCancellable: AnyCancellable?
 
     init(application: Application) {
         self.application = application
