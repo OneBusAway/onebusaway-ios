@@ -264,4 +264,43 @@ final class RentalLayerCoordinatorTests {
         coordinator.setLayer(id: "bikes", enabled: false, formFactors: bikes)
         #expect(coordinator.visibleRentals.isEmpty)
     }
+
+    @Test func `Disabling the last unavailable rental layer resets availability and notifies all rental layers`() {
+        let coordinator = makeCoordinator()
+        let bikes: Set<VehicleFormFactor> = [.bicycle, .cargoBicycle]
+        let posted = SendableBox<[String]>([])
+        let observer = NotificationCenter.default.addObserver(
+            forName: .mapLayerAvailabilityDidChange,
+            object: nil,
+            queue: nil
+        ) { note in
+            if let id = note.object as? String {
+                posted.value.append(id)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        coordinator.setLayer(id: RentalMapLayer.scootersLayerID, enabled: true, formFactors: scooters)
+        coordinator.handleFailure(message: "Server unreachable")
+
+        guard case .unavailable = coordinator.availability else {
+            Issue.record("Expected availability to be unavailable after failure")
+            return
+        }
+        #expect(Set(posted.value).isSuperset(of: [RentalMapLayer.bikesLayerID, RentalMapLayer.scootersLayerID]))
+
+        posted.value.removeAll()
+        coordinator.setLayer(id: RentalMapLayer.bikesLayerID, enabled: true, formFactors: bikes)
+        coordinator.setLayer(id: RentalMapLayer.scootersLayerID, enabled: false, formFactors: scooters)
+        // Bikes is still enabled while unavailable, so availability remains unavailable until all layers are off.
+        if case .unavailable = coordinator.availability {
+            // expected
+        } else {
+            Issue.record("Expected availability to stay unavailable while another rental layer remains enabled")
+        }
+
+        coordinator.setLayer(id: RentalMapLayer.bikesLayerID, enabled: false, formFactors: bikes)
+        #expect(coordinator.availability == .available)
+        #expect(Set(posted.value).isSuperset(of: [RentalMapLayer.bikesLayerID, RentalMapLayer.scootersLayerID]))
+    }
 }

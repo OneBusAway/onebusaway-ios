@@ -30,6 +30,10 @@ import OTPKit
     /// Form factors per enabled layer id. The source fetches the union.
     private var enabledLayerFactors: [String: Set<VehicleFormFactor>] = [:]
 
+    /// All layer IDs backed by this coordinator, notified whenever shared
+    /// `availability` changes — including layers currently turned off.
+    private var knownLayerIDs: Set<String> = [RentalMapLayer.bikesLayerID, RentalMapLayer.scootersLayerID]
+
     /// Decides which delivered rentals belong on the map. All the caching and
     /// diffing lives here; this class only applies the result to published state.
     private var visibility = RentalVisibility()
@@ -125,6 +129,7 @@ import OTPKit
     }
 
     func setLayer(id: String, enabled: Bool, formFactors: Set<VehicleFormFactor>) {
+        knownLayerIDs.insert(id)
         let previousFactors = combinedFormFactors
         if enabled {
             enabledLayerFactors[id] = formFactors
@@ -139,6 +144,9 @@ import OTPKit
         }
         let generation = coverageGeneration
         applyChanges(visibility.setFormFactors(factors))
+        if factors.isEmpty, case .unavailable = availability {
+            setAvailability(.available)
+        }
 
         let mapRect = lastMapRect
         Task {
@@ -285,7 +293,7 @@ import OTPKit
     private func setAvailability(_ newValue: MapLayerAvailability) {
         guard availability != newValue else { return }
         availability = newValue
-        for id in enabledLayerFactors.keys {
+        for id in knownLayerIDs.sorted() {
             NotificationCenter.default.post(name: .mapLayerAvailabilityDidChange, object: id)
         }
     }
