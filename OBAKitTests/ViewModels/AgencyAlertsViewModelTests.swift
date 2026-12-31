@@ -287,6 +287,33 @@ final class AgencyAlertsViewModelTests: OBATestCase {
         #expect(viewModel.collapsedSections == ["agency_alerts_Sound Transit"])
     }
 
+    // MARK: - Store updates
+
+    /// The store's read marks and the region aren't observable, and `alerts`
+    /// tells nobody of an update that leaves it equal.
+    @Test @MainActor
+    func `An update with the same alerts still redraws the read marks and the region`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let viewModel = AgencyAlertsViewModel(application: app)
+        let alert = try makeAgencyAlert(id: "1", title: "Route 44 Detour")
+        app.alertsStore.insertAlerts([alert])
+        viewModel.agencyAlertsUpdated()
+        try #require(viewModel.alerts == [alert])
+        #expect(viewModel.unreadAlertIDs == [alert.id])
+        let markRedraws = ObservedChangeCounter { _ = viewModel.unreadAlertIDs }
+        let regionRedraws = ObservedChangeCounter { _ = viewModel.emptyStateDescription }
+
+        app.alertsStore.markAlertRead(alert)
+        viewModel.agencyAlertsUpdated()
+
+        #expect(viewModel.unreadAlertIDs.isEmpty)
+        #expect(markRedraws.count == 1)
+        #expect(regionRedraws.count == 1)
+
+        viewModel.agencyAlertsStore(app.alertsStore, displayError: URLError(.badServerResponse))
+        #expect(regionRedraws.count == 2)
+    }
+
     // MARK: - Empty state
 
     @Test @MainActor

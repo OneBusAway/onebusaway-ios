@@ -10,15 +10,17 @@
 import Foundation
 import CoreLocation
 import MapKit
+import Observation
 import OBAKitCore
 
 @MainActor
-final class NearbyStopsViewModel: ObservableObject {
+@Observable
+final class NearbyStopsViewModel {
 
-    @Published private(set) var stops: [Stop] = []
-    @Published private(set) var isLoading: Bool = false
-    @Published private(set) var operationError: Error?
-    @Published private(set) var showsSavedStops = false
+    private(set) var stops: [Stop] = []
+    private(set) var isLoading: Bool = false
+    private(set) var operationError: Error?
+    private(set) var showsSavedStops = false
 
     private let coordinate: CLLocationCoordinate2D
     private let apiService: RESTAPIService?

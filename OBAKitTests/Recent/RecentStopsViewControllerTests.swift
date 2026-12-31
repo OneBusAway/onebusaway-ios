@@ -83,7 +83,7 @@ final class RecentStopsViewControllerTests: OBATestCase {
         #expect(hostingController.view.superview === controller.view)
     }
 
-    @Test func testDeleteAllButtonEnabledStateReflectsRecentStops() throws {
+    @Test func testDeleteAllButtonEnabledStateReflectsRecentStops() async throws {
         let controller = RecentStopsViewController(application: app)
         controller.loadViewIfNeeded()
         #expect(controller.navigationItem.rightBarButtonItem?.isEnabled == false)
@@ -101,7 +101,14 @@ final class RecentStopsViewControllerTests: OBATestCase {
 
         // Deleting all recent stops disables Delete All again.
         controller.viewModel.deleteAllRecentStops()
-        #expect(controller.navigationItem.rightBarButtonItem?.isEnabled == false)
+        await poll(until: { controller.navigationItem.rightBarButtonItem?.isEnabled == false }, "Delete All stayed enabled with no stops")
+
+        // The button keeps following the list, whatever changes it.
+        let stop = try seedRecentStop()
+        controller.viewModel.loadData()
+        await poll(until: { controller.navigationItem.rightBarButtonItem?.isEnabled == true }, "Delete All stayed disabled with a stop")
+        controller.viewModel.delete(recentStop: stop)
+        await poll(until: { controller.navigationItem.rightBarButtonItem?.isEnabled == false }, "Delete All stayed enabled after the last stop went")
     }
 
     @Test func testDeleteAllPresentsConfirmationAlert() throws {

@@ -28,7 +28,7 @@ struct MoreAlertsView: View {
     /// `MoreDestination.alertDetail` and its long-press menu has no preview.
     var host: Host?
 
-    @StateObject private var viewModel: AgencyAlertsViewModel
+    @StateObject private var viewModelOwner: ViewModelOwner<AgencyAlertsViewModel>
     @State private var hasLoaded = false
     @State private var timingFilter = AgencyAlertTimingFilter.all
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -36,10 +36,14 @@ struct MoreAlertsView: View {
     init(application: Application, host: Host? = nil) {
         self.application = application
         self.host = host
-        _viewModel = StateObject(wrappedValue: AgencyAlertsViewModel(application: application))
+        _viewModelOwner = StateObject(wrappedValue: ViewModelOwner(AgencyAlertsViewModel(application: application)))
     }
 
+    private var viewModel: AgencyAlertsViewModel { viewModelOwner.viewModel }
+
     var body: some View {
+        let unreadIDs = viewModel.unreadAlertIDs
+
         VStack(spacing: 0) {
             if !viewModel.alerts.isEmpty {
                 timingFilterPicker
@@ -47,11 +51,11 @@ struct MoreAlertsView: View {
                     .padding(.vertical, 8)
             }
             if timingFilter == .all {
-                alertList(asOf: Date())
+                alertList(asOf: Date(), unreadIDs: unreadIDs)
             } else {
                 let dates = AgencyAlertTimingFilter.transitionDates(for: viewModel.alerts, now: Date())
                 TimelineView(.explicit(dates)) { context in
-                    alertList(asOf: context.date)
+                    alertList(asOf: context.date, unreadIDs: unreadIDs)
                 }
             }
         }
@@ -101,9 +105,10 @@ struct MoreAlertsView: View {
     }
 
     @ViewBuilder
-    private func alertList(asOf date: Date) -> some View {
+    private func alertList(asOf date: Date, unreadIDs: Set<String>) -> some View {
         let alerts = viewModel.alerts.filter { timingFilter.includes($0, at: date) }
         let sections = AgencyAlertsViewModel.groupedAlertSections(from: alerts, locale: .current)
+        let collapsedSections = viewModel.collapsedSections
         if sections.isEmpty {
             GeometryReader { geometry in
                 ScrollView {
@@ -119,13 +124,13 @@ struct MoreAlertsView: View {
             List {
                 ForEach(sections) { section in
                     Section {
-                        if !viewModel.collapsedSections.contains(section.id) {
+                        if !collapsedSections.contains(section.id) {
                             ForEach(section.alerts, id: \.id) { alert in
-                                alertRow(alert)
+                                alertRow(alert, isUnread: unreadIDs.contains(alert.id))
                             }
                         }
                     } header: {
-                        sectionHeader(for: section)
+                        sectionHeader(for: section, isCollapsed: collapsedSections.contains(section.id))
                     }
                     .textCase(nil)
                 }
@@ -134,9 +139,8 @@ struct MoreAlertsView: View {
         }
     }
 
-    private func sectionHeader(for section: AgencyAlertsViewModel.AlertSection) -> some View {
-        let isCollapsed = viewModel.collapsedSections.contains(section.id)
-        return Button {
+    private func sectionHeader(for section: AgencyAlertsViewModel.AlertSection, isCollapsed: Bool) -> some View {
+        Button {
             withAnimation {
                 viewModel.toggleCollapsed(section.id)
             }
@@ -162,13 +166,13 @@ struct MoreAlertsView: View {
     /// long-press menu comes with the host's preview. Open does what tapping
     /// the row does, since SwiftUI can't commit a preview.
     @ViewBuilder
-    private func alertRow(_ alert: AgencyAlert) -> some View {
+    private func alertRow(_ alert: AgencyAlert, isUnread: Bool) -> some View {
         if let host {
             Button {
                 host.open(alert)
             } label: {
                 HStack {
-                    alertLabel(alert)
+                    alertLabel(alert, isUnread: isUnread)
                     Spacer(minLength: 8)
                     HomeRowChevron()
                 }
@@ -191,7 +195,7 @@ struct MoreAlertsView: View {
             }
         } else {
             NavigationLink(value: MoreDestination.alertDetail(alert)) {
-                alertLabel(alert)
+                alertLabel(alert, isUnread: isUnread)
             }
             .contextMenu {
                 shareLink(for: alert)
@@ -199,10 +203,9 @@ struct MoreAlertsView: View {
         }
     }
 
-    private func alertLabel(_ alert: AgencyAlert) -> some View {
+    private func alertLabel(_ alert: AgencyAlert, isUnread: Bool) -> some View {
         let title = alert.title(forLocale: .current) ?? ""
         let preview = String((alert.body(forLocale: .current) ?? "").prefix(256))
-        let isUnread = viewModel.isAlertUnread(alert)
         let isAX = dynamicTypeSize.isAccessibilitySize
 
         return HStack(alignment: .top, spacing: 12) {
