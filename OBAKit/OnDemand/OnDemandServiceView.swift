@@ -545,7 +545,9 @@ struct OnDemandServiceView: View {
                         Spacer(minLength: 8)
                         Text(window.statusText)
                             .font(.subheadline)
-                            .foregroundStyle(window.isOpen ? Color.secondary : Color(uiColor: ThemeColors.shared.onDemandOutside))
+                            // Not `onDemandOutside` for a closed window: that fixed
+                            // grey is a bar background, and is 2.85:1 as text in dark mode.
+                            .foregroundStyle(.secondary)
                             .multilineTextAlignment(.trailing)
                     }
                     .accessibilityElement(children: .combine)

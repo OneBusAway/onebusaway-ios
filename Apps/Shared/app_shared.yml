@@ -83,8 +83,6 @@ targets:
           - zh-Hant
         ITSAppUsesNonExemptEncryption: false
         LSApplicationQueriesSchemes:
-          - fb
-          - twitter
           - comgooglemaps
         # Nearby alerts (stop proximity alerts) geofence the chosen stop, and Core
         # Location only delivers region events in the background under Always. The

@@ -1,1 +1,1 @@
-"NSLocationWhenInUseUsageDescription" = "Voyez où vous vous trouvez par rapport aux transports en commun et déplacez-vous plus facilement.";
+"NSLocationWhenInUseUsageDescription" = "Voyez où vous vous trouvez par rapport aux transports en commun et déplacez-vous plus facilement. Lorsque vous activez « M’avertir pour descendre », votre position est aussi utilisée quand l’app est en arrière-plan, jusqu’à votre arrêt.";

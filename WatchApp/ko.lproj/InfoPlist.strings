@@ -1,1 +1,1 @@
-"NSLocationWhenInUseUsageDescription" = "대중교통과 관련된 현재 위치를 확인하고 더 쉽게 이동할 수 있도록 도와줍니다.";
+"NSLocationWhenInUseUsageDescription" = "대중교통과 관련된 현재 위치를 확인하고 더 쉽게 이동할 수 있도록 도와줍니다. ‘하차 알림 받기’를 켜면 내릴 정류장에 도착할 때까지 앱이 백그라운드에 있을 때도 위치를 사용합니다.";

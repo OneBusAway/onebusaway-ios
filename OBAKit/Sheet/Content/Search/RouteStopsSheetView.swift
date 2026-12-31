@@ -473,11 +473,9 @@ struct RouteStopsView: View {
         .accessibilityHint(PanelVehicleMarker.opensTripHint)
     }
 
+    /// Hidden from VoiceOver and in the AA accent, as on the home sheet's rows.
     private var disclosureChevron: some View {
-        Image(systemName: "chevron.forward")
-            .font(.footnote)
-            .fontWeight(.semibold)
-            .foregroundStyle(Color(uiColor: ThemeColors.shared.brand))
+        HomeRowChevron()
     }
 }
 

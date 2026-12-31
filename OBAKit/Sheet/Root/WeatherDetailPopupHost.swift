@@ -46,4 +46,15 @@ struct WeatherDetailPopupHost: View {
                 isPresented = true
             }
     }
+
+    /// The popup in a controller ready to present over whatever is on screen:
+    /// clear, cross-dissolved and over the full screen, so the card's own
+    /// backdrop and transition are what the rider sees.
+    static func makeController(viewModel: MapViewModel) -> UIViewController {
+        let host = UIHostingController(rootView: WeatherDetailPopupHost(viewModel: viewModel))
+        host.modalPresentationStyle = .overFullScreen
+        host.modalTransitionStyle = .crossDissolve
+        host.view.backgroundColor = .clear
+        return host
+    }
 }

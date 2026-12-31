@@ -262,4 +262,21 @@ final class OBABackupArchiveTests: OBATestCase {
 
         #expect(store.savedRoutes.map(\.route.id) == ["1_44"])
     }
+
+    /// The import picker takes any file, so one far beyond a real archive's
+    /// size is refused before it is read into memory.
+    @Test func `SettingsViewModel refuses an oversized backup file`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        let viewModel = SettingsViewModel(application: application)
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("oversized-\(UUID().uuidString).obabackup")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(count: SettingsViewModel.maximumBackupArchiveSize + 1).write(to: url)
+
+        await #expect(throws: OBABackupArchiveError.corruptedArchive) {
+            _ = try await viewModel.importBackupArchive(from: url, mode: .merge)
+        }
+    }
 }

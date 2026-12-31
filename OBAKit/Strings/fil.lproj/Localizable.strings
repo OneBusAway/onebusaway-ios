@@ -31,6 +31,9 @@
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Mga Ahensya";
 
+/* VoiceOver value of a service alert row the rider has not opened yet. Sighted riders see a filled icon. */
+"agency_alerts_controller.a11y_unread" = "Hindi pa nababasa";
+
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "Buksan";
 

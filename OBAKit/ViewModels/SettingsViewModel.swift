@@ -436,6 +436,10 @@ final class SettingsViewModel {
         })
     }
 
+    /// The largest file ``importBackupArchive(from:mode:)`` reads. A backup with
+    /// thousands of bookmarks is well under a megabyte.
+    static let maximumBackupArchiveSize = 10 * 1024 * 1024
+
     /// Restores bookmarks, bookmark groups, saved routes, and custom regions from a `.obabackup` JSON file.
     @discardableResult
     func importBackupArchive(from url: URL, mode: OBABackupRestoreMode = .merge) async throws -> Int {
@@ -444,6 +448,11 @@ final class SettingsViewModel {
             if accessed {
                 url.stopAccessingSecurityScopedResource()
             }
+        }
+        // The picker accepts any file, so refuse one far larger than a real
+        // archive before reading it into memory.
+        if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > Self.maximumBackupArchiveSize {
+            throw OBABackupArchiveError.corruptedArchive
         }
         let data = try Data(contentsOf: url)
         let archive = try OBABackupArchive.decode(from: data)

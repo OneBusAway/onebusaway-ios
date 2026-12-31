@@ -329,7 +329,7 @@ struct HomeBookmarkCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let subtitle = row.routesSubtitle {
                     Text(subtitle)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 }
                 if let statusText = row.stopStatusText(hasLines: false) {
                     Text(statusText)

@@ -252,6 +252,8 @@ struct ScheduleForStopView: View {
             Button(Strings.retry) {
                 Task { await stopViewModel.fetchSchedule() }
             }
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(.rect)
             .disabled(stopViewModel.isLoading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

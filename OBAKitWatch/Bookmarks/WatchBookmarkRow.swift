@@ -95,9 +95,11 @@ struct WatchBookmarkRow: View {
         // NavigationLink keeps the button trait.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
-        // The countdown's color is its only adherence cue; say it. With no
-        // arrival there is no countdown, so no value either.
-        .accessibilityValue(arrival.map { formatters.deviationLabel(for: $0) } ?? "")
+        // The countdown's color is its only adherence cue; say it. A timetable
+        // countdown is marked only by its clock glyph, so say that too. With
+        // neither there is no countdown, so no value either.
+        .accessibilityValue(arrival.map { formatters.deviationLabel(for: $0) }
+            ?? (scheduledDeparture != nil ? Strings.scheduledNotRealTime : ""))
         .accessibilityAddTraits(arrival == nil && scheduledDeparture == nil ? [] : .updatesFrequently)
     }
 

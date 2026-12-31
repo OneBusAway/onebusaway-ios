@@ -35,8 +35,8 @@ targets:
         NSSupportsLiveActivitiesFrequentUpdates: true
         CFBundleDisplayName: OneBusAway
         CFBundleURLTypes: [{CFBundleTypeRole: "Editor", CFBundleURLIconFile: "", CFBundleURLName: "onebusaway", CFBundleURLSchemes: ["onebusaway"]}]
-        # fb, twitter and comgooglemaps come from Apps/Shared/app_shared.yml;
-        # XcodeGen concatenates the two lists, so repeating them here duplicated them.
+        # comgooglemaps comes from Apps/Shared/app_shared.yml;
+        # XcodeGen concatenates the two lists, so repeating it here duplicated it.
         LSApplicationQueriesSchemes:
           - fb313213768708402HART
           - org.sdmts.riderapp.compassmobile.payments
@@ -44,16 +44,6 @@ targets:
           - co.bytemark.tgt
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
-          NSExceptionDomains: {
-            "onebusaway.co": {
-                NSIncludesSubdomains: true,
-                NSExceptionAllowsInsecureHTTPLoads: true
-            },
-            "sidecar.onebusaway.org": {
-                NSIncludesSubdomains: true,
-                NSExceptionAllowsInsecureHTTPLoads: true
-            }
-          }
         NSHumanReadableCopyright: © Open Transit Software Foundation
         NSUserActivityTypes:
           - org.onebusaway.iphone.user_activity.stop

@@ -1,1 +1,1 @@
-"NSLocationWhenInUseUsageDescription" = "Pokaż swoją lokalizację na mapie";
+"NSLocationWhenInUseUsageDescription" = "Pokaż swoją lokalizację na mapie. Po włączeniu funkcji „Powiadom, gdy wysiadać” lokalizacja jest też używana, gdy aplikacja działa w tle, aż dotrzesz do swojego przystanku.";
