@@ -91,14 +91,16 @@ struct HomeBookmarkCards: View {
         }
         // On the card, one element per card, with the same words the
         // Bookmarks tab's rows speak, so a bookmark sounds the same
-        // wherever it is. The alert mark's own control is inside it, so
-        // VoiceOver opens an alert through the card's actions.
+        // wherever it is. The alert mark's own control and the menu are
+        // inside it, so VoiceOver opens an alert and pins through the
+        // card's actions.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
         .accessibilityValue(row.accessibilityValue(base: HomeBookmarkCard.accessibilityValue(for: row, formatters: formatters)))
         .accessibilityAddTraits([.isButton, .updatesFrequently])
         .accessibilityAction { onSelect(row) }
         .serviceAlertActions(row.serviceAlerts, onSelect: onSelectAlert)
+        .accessibilityAction(named: row.isPinned ? Strings.unpinBookmark : Strings.pinBookmark) { onTogglePin(row) }
     }
 }
 
