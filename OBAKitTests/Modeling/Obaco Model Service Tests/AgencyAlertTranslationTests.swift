@@ -267,4 +267,23 @@ final class AgencyAlertTranslationTests: OBATestCase {
         ])
         #expect(allBlankAlert.title(preferredLanguages: ["fr", "en"]) == nil)
     }
+
+    @Test func `A rider sees plain text and the watch still gets what the agency sent`() throws {
+        let title = "Route 929 &amp; 932<br />Detour"
+        let body = "<p>Use Bay 3.</p><p>See <a href=\"https://example.com/929\">the map</a>.</p>"
+        let alert = try makeAlert(headerTranslations: [translation("en", title)], bodyTranslations: [translation("en", body)])
+        let english = Locale(identifier: "en_US")
+
+        #expect(alert.title(forLocale: english) == "Route 929 & 932 Detour")
+        #expect(alert.body(forLocale: english) == "Use Bay 3.\n\nSee the map (https://example.com/929).")
+        #expect(alert.title() == title)
+        #expect(alert.body() == body)
+    }
+
+    @Test func `A title or body with nothing but markup counts as missing`() throws {
+        let alert = try makeAlert(headerTranslations: [translation("en", "<br />")], bodyTranslations: [translation("en", "<p>&nbsp;</p>")])
+
+        #expect(alert.title(forLocale: Locale(identifier: "en_US")) == nil)
+        #expect(alert.body(forLocale: Locale(identifier: "en_US")) == nil)
+    }
 }

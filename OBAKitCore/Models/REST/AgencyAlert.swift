@@ -169,16 +169,19 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
 
     // MARK: - Localized Content Accessors
 
+    // With a locale, the title and body are plain text for a rider to read.
+    // Without one they are as the agency sent them, HTML and all.
+
     public func title(preferredLanguages: [String] = Locale.preferredLanguages) -> String? {
         resolveTitle(preferredLanguages: preferredLanguages, fallbackLocale: nil)
     }
 
     public func title(forLocale locale: Locale) -> String? {
-        resolveTitle(preferredLanguages: Locale.preferredLanguages, fallbackLocale: locale)
+        title(forLocale: locale, preferredLanguages: Locale.preferredLanguages)
     }
 
     public func title(forLocale locale: Locale, preferredLanguages: [String]) -> String? {
-        resolveTitle(preferredLanguages: preferredLanguages, fallbackLocale: locale)
+        resolveTitle(preferredLanguages: preferredLanguages, fallbackLocale: locale).flatMap(HTMLText.singleLine(from:))
     }
 
     public func body(preferredLanguages: [String] = Locale.preferredLanguages) -> String? {
@@ -186,11 +189,11 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     }
 
     public func body(forLocale locale: Locale) -> String? {
-        resolveBody(preferredLanguages: Locale.preferredLanguages, fallbackLocale: locale)
+        body(forLocale: locale, preferredLanguages: Locale.preferredLanguages)
     }
 
     public func body(forLocale locale: Locale, preferredLanguages: [String]) -> String? {
-        resolveBody(preferredLanguages: preferredLanguages, fallbackLocale: locale)
+        resolveBody(preferredLanguages: preferredLanguages, fallbackLocale: locale).flatMap(HTMLText.plainText(from:))
     }
 
     public func url(preferredLanguages: [String] = Locale.preferredLanguages) -> URL? {
