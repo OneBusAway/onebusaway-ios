@@ -1014,4 +1014,49 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(summary.startDate == nearestStart)
         #expect(summary.endDate == nearestEnd)
     }
+
+    @Test func `Sanitized body matching sanitized title is omitted across formatting differences`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let window = (start: now.addingTimeInterval(-600), end: now.addingTimeInterval(600))
+        let bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+
+        let markupDuplicate = try makeAgencyAlert(
+            id: "markup-dup",
+            routeIDs: ["1_40"],
+            severity: .warning,
+            title: "<b>Detour</b>",
+            body: "Detour",
+            periods: [window]
+        )
+        let agencySummary = try #require(WatchServiceAlert(agencyAlert: markupDuplicate, matching: [bookmark], now: now))
+        #expect(agencySummary.title == "Detour")
+        #expect(agencySummary.body == nil)
+
+        let nowSec = Int64(now.timeIntervalSince1970)
+        let serviceJSON: [String: Any] = [
+            "id": "service-dup",
+            "creationTime": nowSec * 1_000,
+            "activeWindows": [["from": (nowSec - 600) * 1_000, "to": (nowSec + 600) * 1_000]],
+            "publicationWindows": [],
+            "allAffects": [["agencyId": "1", "stopId": "1_100"]],
+            "consequences": [],
+            "reason": "CONSTRUCTION",
+            "severity": "WARNING",
+            "summary": ["lang": "en", "value": "Detour &amp; delay"],
+            "description": ["lang": "en", "value": "Detour   &  delay"]
+        ]
+        let serviceData = try JSONSerialization.data(withJSONObject: serviceJSON)
+        let serviceAlert = try JSONDecoder.RESTDecoder().decode(ServiceAlert.self, from: serviceData)
+        let serviceSummary = try #require(WatchServiceAlert(serviceAlert: serviceAlert, now: now))
+        #expect(serviceSummary.title == "Detour & delay")
+        #expect(serviceSummary.body == nil)
+
+        let distinctBody = WatchServiceAlert(
+            id: "distinct",
+            title: "<b>Detour</b>",
+            body: "Detour via 3rd Ave"
+        )
+        #expect(distinctBody.title == "Detour")
+        #expect(distinctBody.body == "Detour via 3rd Ave")
+    }
 }

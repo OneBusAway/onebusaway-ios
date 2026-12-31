@@ -243,7 +243,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         self.id = id
         self.title = Self.sanitize(title, maxLength: Self.maxTitleLength)
         let sanitizedBody = body.map { Self.sanitize($0, maxLength: Self.maxBodyLength) }
-        self.body = (sanitizedBody?.isEmpty == false) ? sanitizedBody : nil
+        self.body = (sanitizedBody?.isEmpty == false && sanitizedBody != self.title) ? sanitizedBody : nil
         self.severity = severity
         self.agencyID = agencyID.flatMap { $0.isEmpty ? nil : $0 }
         self.affectedRouteIDs = Array(affectedRouteIDs.prefix(Self.maxAffectedIDs))
