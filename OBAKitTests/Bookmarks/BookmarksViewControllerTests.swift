@@ -130,4 +130,29 @@ final class BookmarksViewControllerTests: OBATestCase {
         await controller.viewModel.refreshAndWait()
         await poll(until: { reloadedKinds == WidgetKinds.timelineKinds }, "Widget timelines did not reload after batch completed")
     }
+
+    @Test @MainActor
+    func `Back-to-back refresh batches still reload widget timelines when a new batch starts immediately`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        await drainMainActor()
+
+        let originalReloadKind = BookmarkWidgetRefresher.defaultReloadKind
+        var reloadedKinds: [String] = []
+        BookmarkWidgetRefresher.defaultReloadKind = { reloadedKinds.append($0) }
+        defer { BookmarkWidgetRefresher.defaultReloadKind = originalReloadKind }
+
+        let controller = BookmarksViewController(application: app)
+        controller.loadViewIfNeeded()
+        await drainMainActor()
+        #expect(reloadedKinds.isEmpty)
+
+        // Simulate Batch A ending and Batch B starting on the same main-actor turn
+        // before the observer task resumes.
+        let loader = BookmarkDataLoader(application: app, delegate: controller.viewModel)
+        controller.viewModel.dataLoader(loader, isLoadingChanged: false)
+        controller.viewModel.dataLoader(loader, isLoadingChanged: true)
+
+        await poll(until: { reloadedKinds == WidgetKinds.timelineKinds }, "Widget reload was skipped when a new batch started immediately")
+    }
 }

@@ -272,17 +272,15 @@ private extension BookmarksViewController {
         })
 
         // Batch-boundary signal: reload the widget timeline once per completed
-        // batch rather than once per per-bookmark fetch. (The user-pull haptic
-        // lives in the navigation handler's `refresh` closure, which only runs
-        // for explicit pulls.)
-        observationTasks.append(observeTracking(
-            appliesInitial: false,
-            track: { [weak self] in self?.viewModel.isLoading },
-            apply: { [weak self] isLoading in
-                guard let self, isLoading == false else { return }
+        // batch rather than once per per-bookmark fetch, without skipping a
+        // completion if another batch starts before this task resumes.
+        let batchCompletions = viewModel.batchCompletions()
+        observationTasks.append(Task { [weak self] in
+            for await _ in batchCompletions {
+                guard let self, !Task.isCancelled else { break }
                 self.reloadWidget()
             }
-        ))
+        })
 
         // Keep the Sort menu's checkmarks in sync with the preference.
         observationTasks.append(observeTracking(

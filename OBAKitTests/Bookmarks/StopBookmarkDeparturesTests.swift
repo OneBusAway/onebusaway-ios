@@ -538,6 +538,37 @@ final class StopBookmarkDeparturesTests: OBATestCase {
         #expect(trip.stopStatusText(hasLines: false) == nil)
     }
 
+    /// Online rows with departures still tick on the clock so their countdowns
+    /// advance across a minute boundary even when a refresh returns an equal
+    /// schedule payload and `sections` does not change.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Online whole-stop row ticks with the clock and decrements across a minute boundary`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildSpyApplication(dataLoader: dataLoader)
+        let saved = stopBookmark(stop: try fixtureStop())
+        // 121s remaining starts at 2m with 1s of headroom before dropping to 1m.
+        mockArrivals(dataLoader, try arrivalsBody([
+            Departure(routeID: route49, minutes: 121.0 / 60.0, predicted: false),
+        ]))
+
+        let loader = makeLoader(application, [saved], delegate: Delegate())
+        await loader.loadDataAndWait()
+
+        let row = BookmarkRowViewModel(stopBookmark: saved, loader: loader, application: application)
+        #expect(row.savedArrivalsDate == nil)
+        #expect(!row.fetchFailed)
+        #expect(row.redrawsWithClock)
+
+        let before = try #require(row.stopDepartureLines(limit: 3, formatters: formatters).first)
+        #expect(before.countdown == "2m")
+
+        await poll(
+            until: { row.stopDepartureLines(limit: 3, formatters: self.formatters).first?.countdown == "1m" },
+            timeout: .seconds(5),
+            "Online whole-stop countdown did not decrement across the minute boundary"
+        )
+    }
+
     /// VoiceOver reads a saved stop's departures as one value, in the
     /// widget's words: three for a Bookmarks row, two for a home card.
     @Test(.timeLimit(.minutes(1))) @MainActor

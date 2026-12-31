@@ -45,6 +45,13 @@ final class BookmarksViewModel: NSObject, BookmarkDataDelegate {
     }
     @ObservationIgnored private let didUpdateBroadcaster = AsyncEventBroadcaster<Void>()
 
+    /// Fires once for each completed refresh batch, even if another batch starts
+    /// immediately before a consumer resumes.
+    func batchCompletions() -> AsyncStream<Void> {
+        batchCompletionBroadcaster.stream()
+    }
+    @ObservationIgnored private let batchCompletionBroadcaster = AsyncEventBroadcaster<Void>()
+
     /// The displayable section list, rebuilt by `rebuildSections()` whenever
     /// bookmarks, arrival data, sort preference, or the region change.
     private(set) var sections: [BookmarkListSection] = []
@@ -139,6 +146,7 @@ final class BookmarksViewModel: NSObject, BookmarkDataDelegate {
         dataLoader?.cancelUpdates()
         savedRouteDepartures?.stop()
         didUpdateBroadcaster.finish()
+        batchCompletionBroadcaster.finish()
     }
 
     // MARK: - Lifecycle
@@ -413,6 +421,7 @@ final class BookmarksViewModel: NSObject, BookmarkDataDelegate {
                 self.lastRefreshHadError = dataLoader.lastBatchHadError
                 refreshStopBookmarkRows()
                 savedRouteDepartures.takeBookmarkDepartures()
+                batchCompletionBroadcaster.send(())
             }
             self.isLoading = isLoading
         }
