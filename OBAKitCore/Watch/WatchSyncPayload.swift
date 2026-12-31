@@ -297,14 +297,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
 
         let rawTitle = agencyAlert.title()?.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawBody = agencyAlert.body()?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedTitle: String
-        if let rawTitle, !rawTitle.isEmpty {
-            resolvedTitle = rawTitle
-        } else if let rawBody, !rawBody.isEmpty {
-            resolvedTitle = rawBody
-        } else {
-            resolvedTitle = Strings.serviceAlert
-        }
+        let resolved = Self.resolveTitleAndBody(rawTitle: rawTitle, rawBody: rawBody)
 
         let resolvedAgencyID: String? = if matchedAgencyIDs.count == 1 && matchedSelectors.isEmpty && !scope.isRegionWide {
             matchedAgencyIDs.first
@@ -323,8 +316,8 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
 
         self.init(
             id: agencyAlert.id,
-            title: resolvedTitle,
-            body: rawBody == resolvedTitle ? nil : rawBody,
+            title: resolved.title,
+            body: resolved.body,
             severity: agencyAlert.watchSeverity,
             agencyID: resolvedAgencyID,
             affectedRouteIDs: matchedRoutes,
@@ -341,14 +334,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
     public init?(serviceAlert: ServiceAlert, now: Date = Date()) {
         let rawTitle = serviceAlert.summary?.value.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawBody = serviceAlert.situationDescription?.value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedTitle: String
-        if let rawTitle, !rawTitle.isEmpty {
-            resolvedTitle = rawTitle
-        } else if let rawBody, !rawBody.isEmpty {
-            resolvedTitle = rawBody
-        } else {
-            resolvedTitle = Strings.serviceAlert
-        }
+        let resolved = Self.resolveTitleAndBody(rawTitle: rawTitle, rawBody: rawBody)
 
         let lowerSeverity = serviceAlert.severity.lowercased()
         let severity: WatchServiceAlertSeverity
@@ -391,8 +377,8 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
 
         self.init(
             id: serviceAlert.id,
-            title: resolvedTitle,
-            body: rawBody == resolvedTitle ? nil : rawBody,
+            title: resolved.title,
+            body: resolved.body,
             severity: severity,
             agencyID: resolvedAgencyID,
             affectedRouteIDs: routeIDs,
@@ -584,6 +570,18 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             }
         }
         return selected
+    }
+
+    private nonisolated static func resolveTitleAndBody(rawTitle: String?, rawBody: String?) -> (title: String, body: String?) {
+        let sanitizedTitle = rawTitle.map { Self.sanitize($0, maxLength: Self.maxTitleLength) }
+        let sanitizedBody = rawBody.map { Self.sanitize($0, maxLength: Self.maxTitleLength) }
+        if let rawTitle, let sanitizedTitle, !sanitizedTitle.isEmpty {
+            return (rawTitle, rawBody == rawTitle ? nil : rawBody)
+        }
+        if let rawBody, let sanitizedBody, !sanitizedBody.isEmpty {
+            return (rawBody, nil)
+        }
+        return (Strings.serviceAlert, nil)
     }
 
     private nonisolated static func sanitize(_ raw: String, maxLength: Int) -> String {
