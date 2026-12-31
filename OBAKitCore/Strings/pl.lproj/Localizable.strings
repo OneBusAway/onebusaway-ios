@@ -942,3 +942,8 @@
 "backup_archive.error.corrupted" = "Archiwum kopii zapasowej jest uszkodzone lub nieprawidłowe.";
 "backup_archive.error.duplicate_group_id" = "Archiwum kopii zapasowej zawiera zduplikowany identyfikator grupy: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "Archiwum kopii zapasowej zawiera zduplikowany identyfikator zakładki: %@.";
+"bearing_formatter.to_the_direction_fmt" = "W kierunku: %@";
+"bearing_formatter.no_nearby_stops" = "Brak przystanków w tym obszarze";
+"bearing_formatter.nearest_stop_fmt" = "Najbliższy przystanek: %@";
+"bearing_formatter.nearby_stops_count_fmt" = "%d pobliskich przystanków";
+"bearing_formatter.routes_count_fmt" = "%d linii";

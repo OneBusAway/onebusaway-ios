@@ -942,3 +942,8 @@
 "backup_archive.error.corrupted" = "O arquivo de backup está corrompido ou malformado.";
 "backup_archive.error.duplicate_group_id" = "O arquivo de backup contém um identificador de grupo duplicado: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "O arquivo de backup contém um identificador de favorito duplicado: %@.";
+"bearing_formatter.to_the_direction_fmt" = "Para o %@";
+"bearing_formatter.no_nearby_stops" = "Nenhuma parada de transporte nesta área";
+"bearing_formatter.nearest_stop_fmt" = "Parada mais próxima: %@";
+"bearing_formatter.nearby_stops_count_fmt" = "%d paradas próximas";
+"bearing_formatter.routes_count_fmt" = "%d linhas";

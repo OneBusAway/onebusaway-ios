@@ -951,3 +951,8 @@
 "backup_archive.error.corrupted" = "The backup archive is corrupted or malformed.";
 "backup_archive.error.duplicate_group_id" = "Backup archive contains duplicate group identifier %@.";
 "backup_archive.error.duplicate_bookmark_id" = "Backup archive contains duplicate bookmark identifier %@.";
+"bearing_formatter.to_the_direction_fmt" = "To the %@";
+"bearing_formatter.no_nearby_stops" = "No transit stops in this area";
+"bearing_formatter.nearest_stop_fmt" = "Nearest stop: %@";
+"bearing_formatter.nearby_stops_count_fmt" = "%d nearby stops";
+"bearing_formatter.routes_count_fmt" = "%d routes";

@@ -2,6 +2,46 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>bearing_formatter.nearby_stops_count_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d остановки рядом</string>
+			<key>many</key>
+			<string>%d остановок рядом</string>
+			<key>one</key>
+			<string>%d остановка рядом</string>
+			<key>other</key>
+			<string>%d остановки рядом</string>
+		</dict>
+	</dict>
+	<key>bearing_formatter.routes_count_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d маршрута</string>
+			<key>many</key>
+			<string>%d маршрутов</string>
+			<key>one</key>
+			<string>%d маршрут</string>
+			<key>other</key>
+			<string>%d маршрута</string>
+		</dict>
+	</dict>
 	<key>trip_page.card.distance_stops_a11y_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

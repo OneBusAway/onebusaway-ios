@@ -61,13 +61,14 @@ struct MapPanelCameraDriver {
         }
     }
 
-    func centerOnUser() {
-        guard let location = application.locationService.currentLocation else { return }
+    @discardableResult
+    func centerOnUser() -> Bool {
+        guard let location = application.locationService.currentLocation else { return false }
         // `mapSize` is `.zero` until `.onGeometryChange` reports the first
         // layout. Building a region from a zero size yields a zero-span
         // `MKCoordinateSpan` and animates the Map to a degenerate zoom, so skip
         // until we have a real size (the next tap, post-layout, works).
-        guard mapSize != .zero else { return }
+        guard mapSize != .zero else { return false }
         let region = MKCoordinateRegion(
             centeredOn: location.coordinate,
             zoomLevel: mapViewModel.zoomLevelForCurrentLocation(),
@@ -78,6 +79,7 @@ struct MapPanelCameraDriver {
         // otherwise be scoped to a stale rect.
         viewportRecorder.record(MKMapRect(region))
         moveCamera(to: .region(region))
+        return true
     }
 
     func zoomInForStops() {
