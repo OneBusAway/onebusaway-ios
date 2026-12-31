@@ -455,6 +455,33 @@ final class ProximityAlertManagerTests: OBATestCase {
         #expect(manager.activeAlert(for: self.stops[1].id) == nil)
     }
 
+    @Test func `Stops sharing an ID across regions keep separate alerts`() async {
+        guard case .activated(let first) = await makeManager(regionID: 1).createProximityAlert(for: stop) else {
+            Issue.record("Setup failed: alert did not activate")
+            return
+        }
+
+        let manager = makeManager(regionID: 0)
+        #expect(manager.activeAlert(for: self.stop.id) == nil)
+        guard case .activated(let second) = await manager.createProximityAlert(for: stop) else {
+            Issue.record("The other region's alert blocked this one")
+            return
+        }
+        #expect(manager.activeAlert(for: self.stop.id)?.id == second.id)
+
+        #expect(manager.cancelProximityAlert(second))
+        #expect(self.store.proximityAlerts.map(\.id) == [first.id])
+        #expect(self.locationService.monitoredProximityAlertIDs == [first.id])
+    }
+
+    @Test func `Active alert matches in any region when either region is unknown`() {
+        store.add(proximityAlert: ProximityAlert(stop: stop))
+        store.add(proximityAlert: ProximityAlert(stop: stops[1], regionID: 1))
+
+        #expect(makeManager(regionID: 0).activeAlert(for: self.stop.id) != nil)
+        #expect(makeManager(regionID: nil).activeAlert(for: self.stops[1].id) != nil)
+    }
+
     @Test func `Active alert ignores an expired alert`() {
         let expired = ProximityAlert(
             stop: stop,
