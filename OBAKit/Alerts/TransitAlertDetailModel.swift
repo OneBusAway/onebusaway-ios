@@ -78,29 +78,66 @@ final class TransitAlertDetailModel {
     /// agency's whole set when its request fails: the routes already shown are
     /// still right.
     func loadUnresolvedRoutes() async {
-        guard !unresolvedRouteIDs.isEmpty else { return }
+        guard !unresolvedRouteIDs.isEmpty, !Task.isCancelled else { return }
         let wanted = unresolvedRouteIDs
-        unresolvedRouteIDs = []
 
         let cached = (cachedRoutes?(wanted.sorted()) ?? []).filter { wanted.contains($0.id) }
         if !cached.isEmpty {
             routes = Self.sorted(routes + cached)
+            unresolvedRouteIDs.subtract(cached.map(\.id))
         }
 
         let missing = wanted.subtracting(cached.map(\.id))
-        guard let routeLoader, !missing.isEmpty else { return }
+        guard let routeLoader else {
+            unresolvedRouteIDs.subtract(missing)
+            return
+        }
+        guard !missing.isEmpty else { return }
 
-        var found: [Route] = []
-        for agencyID in Set(missing.compactMap(Self.agencyID(of:))).sorted() {
-            do {
-                found += try await routeLoader(agencyID).filter { missing.contains($0.id) }
-            } catch {
-                Logger.warn("Alert page couldn't load agency \(agencyID)'s routes: \(error)")
+        let missingByAgency = groupMissingByAgency(missing)
+        for agencyID in missingByAgency.keys.sorted() {
+            guard !Task.isCancelled else { break }
+            guard let agencyRouteIDs = missingByAgency[agencyID],
+                  !unresolvedRouteIDs.isDisjoint(with: agencyRouteIDs) else {
+                continue
+            }
+            let shouldContinue = await loadAgencyRoutes(agencyID: agencyID, routeIDs: agencyRouteIDs, using: routeLoader)
+            if !shouldContinue { break }
+        }
+    }
+
+    private func groupMissingByAgency(_ missing: Set<RouteID>) -> [String: Set<RouteID>] {
+        var missingByAgency: [String: Set<RouteID>] = [:]
+        for routeID in missing {
+            if let agencyID = Self.agencyID(of: routeID) {
+                missingByAgency[agencyID, default: []].insert(routeID)
+            } else {
+                unresolvedRouteIDs.remove(routeID)
             }
         }
+        return missingByAgency
+    }
 
-        guard !found.isEmpty else { return }
-        routes = Self.sorted(routes + found)
+    private func loadAgencyRoutes(
+        agencyID: String,
+        routeIDs: Set<RouteID>,
+        using routeLoader: RouteLoader
+    ) async -> Bool {
+        do {
+            let matched = try await routeLoader(agencyID).filter { routeIDs.contains($0.id) }
+            unresolvedRouteIDs.subtract(routeIDs)
+            if !matched.isEmpty {
+                routes = Self.sorted(routes + matched)
+            }
+            return true
+        } catch {
+            if Task.isCancelled || error.isCancellation {
+                return false
+            }
+            unresolvedRouteIDs.subtract(routeIDs)
+            Logger.warn("Alert page couldn't load agency \(agencyID)'s routes: \(error)")
+            return true
+        }
     }
 
     /// The agency part of an OBA ID, which the server splits at the first underscore.

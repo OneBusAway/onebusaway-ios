@@ -57,6 +57,48 @@ private final class RouteLoaderSpy {
     }
 }
 
+/// Suspends a single mock route load until its enclosing task is cancelled.
+@MainActor
+private final class CancellableRouteLoadGate {
+    private var startedContinuation: CheckedContinuation<Void, Never>?
+    private var isStarted = false
+    private var blockedContinuation: CheckedContinuation<[Route], Error>?
+    private var isCancelled = false
+
+    func waitUntilStarted() async {
+        if isStarted { return }
+        await withCheckedContinuation { continuation in
+            startedContinuation = continuation
+        }
+    }
+
+    func suspend(cancellationError: @escaping @Sendable () -> Error) async throws -> [Route] {
+        isStarted = true
+        startedContinuation?.resume()
+        startedContinuation = nil
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if isCancelled || Task.isCancelled {
+                    continuation.resume(throwing: cancellationError())
+                } else {
+                    blockedContinuation = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                self.cancel(error: cancellationError())
+            }
+        }
+    }
+
+    private func cancel(error: Error) {
+        isCancelled = true
+        blockedContinuation?.resume(throwing: error)
+        blockedContinuation = nil
+    }
+}
+
 @Suite(.serialized)
 @MainActor
 struct TransitAlertDetailModelTests {
@@ -298,6 +340,140 @@ struct TransitAlertDetailModelTests {
     @Test func `A route with no short name goes by its long name`() throws {
         let tacoma = try route("40_TLINE", "", longName: "Tacoma Dome - St Joseph")
         #expect(TransitAlertDetailModel.displayName(of: tacoma) == "Tacoma Dome - St Joseph")
+    }
+
+    @Test func `Cancelling route loading stops remaining agencies and allows retry`() async throws {
+        let gate = CancellableRouteLoadGate()
+        let route100 = try route("1_100", "100")
+        let tLine = try route("40_TLINE", "T Line")
+        var requestedAgencies: [String] = []
+        var shouldSuspendFirstAgency = true
+
+        let model = TransitAlertDetailModel(
+            alert: RoutedAlert(routeIDs: ["1_100", "40_TLINE"]),
+            locale: Locale(identifier: "en_US"),
+            timeframe: TransitAlertTimeframe(timeZone: pacific, locale: Locale(identifier: "en_US"), deviceTimeZone: pacific),
+            now: tuesday,
+            cachedRoutes: nil,
+            routeLoader: { agencyID in
+                requestedAgencies.append(agencyID)
+                if agencyID == "1", shouldSuspendFirstAgency {
+                    shouldSuspendFirstAgency = false
+                    return try await gate.suspend { CancellationError() }
+                }
+                return agencyID == "1" ? [route100] : [tLine]
+            }
+        )
+
+        let firstLoad = Task { @MainActor in
+            await model.loadUnresolvedRoutes()
+        }
+        await gate.waitUntilStarted()
+        firstLoad.cancel()
+        await firstLoad.value
+
+        #expect(requestedAgencies == ["1"])
+        #expect(model.routes.isEmpty)
+
+        await model.loadUnresolvedRoutes()
+
+        #expect(requestedAgencies == ["1", "1", "40"])
+        #expect(names(model) == ["100", "T Line"])
+    }
+
+    @Test func `Cancelling mid-loop preserves completed agency routes and retries only remaining agencies`() async throws {
+        let gate = CancellableRouteLoadGate()
+        let route100 = try route("1_100", "100")
+        let tLine = try route("40_TLINE", "T Line")
+        var requestedAgencies: [String] = []
+        var shouldSuspendSecondAgency = true
+
+        let model = TransitAlertDetailModel(
+            alert: RoutedAlert(routeIDs: ["1_100", "40_TLINE"]),
+            locale: Locale(identifier: "en_US"),
+            timeframe: TransitAlertTimeframe(timeZone: pacific, locale: Locale(identifier: "en_US"), deviceTimeZone: pacific),
+            now: tuesday,
+            cachedRoutes: nil,
+            routeLoader: { agencyID in
+                requestedAgencies.append(agencyID)
+                if agencyID == "40", shouldSuspendSecondAgency {
+                    shouldSuspendSecondAgency = false
+                    return try await gate.suspend { URLError(.cancelled) }
+                }
+                return agencyID == "1" ? [route100] : [tLine]
+            }
+        )
+
+        let firstLoad = Task { @MainActor in
+            await model.loadUnresolvedRoutes()
+        }
+        await gate.waitUntilStarted()
+        firstLoad.cancel()
+        await firstLoad.value
+
+        #expect(requestedAgencies == ["1", "40"])
+        #expect(names(model) == ["100"])
+
+        await model.loadUnresolvedRoutes()
+
+        #expect(requestedAgencies == ["1", "40", "40"])
+        #expect(names(model) == ["100", "T Line"])
+    }
+
+    @Test func `A pre-cancelled task preserves unresolved routes for a subsequent load`() async throws {
+        let loader = RouteLoaderSpy()
+        loader.routesByAgency["40"] = [try route("40_TLINE", "T Line")]
+        let model = makeModel(RoutedAlert(routeIDs: ["40_TLINE"]), loader: loader)
+
+        var releaseContinuation: CheckedContinuation<Void, Never>?
+        var startedContinuation: CheckedContinuation<Void, Never>?
+        var started = false
+
+        let cancelledTask = Task { @MainActor in
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                releaseContinuation = continuation
+                started = true
+                startedContinuation?.resume()
+                startedContinuation = nil
+            }
+            await model.loadUnresolvedRoutes()
+        }
+
+        if !started {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                startedContinuation = continuation
+            }
+        }
+        cancelledTask.cancel()
+        releaseContinuation?.resume()
+        await cancelledTask.value
+
+        #expect(loader.requestedAgencies.isEmpty)
+        #expect(model.routes.isEmpty)
+
+        await model.loadUnresolvedRoutes()
+
+        #expect(loader.requestedAgencies == ["40"])
+        #expect(names(model) == ["T Line"])
+    }
+
+    @Test func `A non-cancellation failure still is not retried on subsequent loads`() async throws {
+        let loader = RouteLoaderSpy()
+        loader.failingAgencies = ["1"]
+        loader.routesByAgency["40"] = [try route("40_TLINE", "T Line")]
+        let model = makeModel(RoutedAlert(routeIDs: ["1_100", "40_TLINE"]), loader: loader)
+
+        await model.loadUnresolvedRoutes()
+
+        #expect(loader.requestedAgencies == ["1", "40"])
+        #expect(names(model) == ["T Line"])
+
+        loader.failingAgencies = []
+        loader.routesByAgency["1"] = [try route("1_100", "100")]
+        await model.loadUnresolvedRoutes()
+
+        #expect(loader.requestedAgencies == ["1", "40"])
+        #expect(names(model) == ["T Line"])
     }
 }
 
