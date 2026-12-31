@@ -41,6 +41,9 @@ struct HTMLTextTests {
         ("See <a href=\"https://example.com/my map.pdf\"class=\"x\">the map</a>.", "See the map (https://example.com/my map.pdf)."),
         ("See <a data-href=\"https://example.com/old\" href=\"https://example.com/a\">the notice</a>.", "See the notice (https://example.com/a)."),
         ("See <a href=\"https://example.com/a\" title=\"not href=https://example.com/b\">the notice</a>.", "See the notice (https://example.com/a)."),
+        ("See <a title=\"not href=https://example.com/b\" href=\"https://example.com/a\">the notice</a>.", "See the notice (https://example.com/a)."),
+        ("See <a title = 'not href=\"https://example.com/b\"' href=https://example.com/a>the notice</a>.", "See the notice (https://example.com/a)."),
+        ("See <a title=don't href=\"https://example.com/a\">the notice</a>.", "See the notice (https://example.com/a)."),
         ("Call <a href=\"tel:5551234\">555-1234</a>", "Call 555-1234"),
         ("Tap <a href=\"javascript:alert(1)\">here</a>", "Tap here")
     ])
