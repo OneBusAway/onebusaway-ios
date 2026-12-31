@@ -10,10 +10,12 @@
 import OBAKitCore
 import SwiftUI
 
-/// The rows of the Bookmarks list's Routes section. Tapping one shows the route
-/// on the map; deleting works as it does on the bookmarks above.
+/// The rows of the Bookmarks list's Routes section, each with its next
+/// departures near the rider. Tapping one shows the route on the map; deleting
+/// works as it does on the bookmarks above.
 struct SavedRouteRows: View {
     let model: SavedRoutesModel
+    let departures: SavedRouteDepartures
 
     /// Header of the section these rows go in.
     static var sectionTitle: String {
@@ -22,8 +24,17 @@ struct SavedRouteRows: View {
 
     var body: some View {
         ForEach(model.routes) { savedRoute in
-            RouteListRow(route: savedRoute.route, subtitle: Self.subtitle(for: savedRoute.route)) {
-                model.open(savedRoute)
+            // Keeps the minutes moving between refreshes. It takes the time now and
+            // not the timeline's date, which is the last tick's: new departures
+            // redraw the row between ticks.
+            TimelineView(.periodic(from: .now, by: 15)) { _ in
+                RouteListRow(
+                    route: savedRoute.route,
+                    subtitle: Self.subtitle(for: savedRoute.route),
+                    departures: departures.content(for: savedRoute, at: Date())
+                ) {
+                    model.open(savedRoute)
+                }
             }
             // No full swipe, as on a bookmark: a stray swipe while scrolling
             // shouldn't be enough to lose one.

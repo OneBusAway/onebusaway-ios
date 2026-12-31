@@ -96,7 +96,8 @@ public struct BookmarkArrivalsLoader: Sendable {
     ///   `FeatureFlags.realtimeCachePolicy(userDefaults:)`.
     /// - Parameter savesTimetables: Whether `arrivals(for:using:)` also saves
     ///   each stop's timetable for today. A caller that never reads them, such
-    ///   as the nearby stops widget, saves the request.
+    ///   as the saved routes in Bookmarks or the nearby stops widget, saves the
+    ///   request.
     /// - Parameter now: The current instant the day checks judge "today"
     ///   against. Defaults to the real clock; tests pass a fixed instant so
     ///   the day-boundary fixtures don't depend on when they run. Same

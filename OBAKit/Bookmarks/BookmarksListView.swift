@@ -135,7 +135,7 @@ struct BookmarksListView: View {
                 let collapsed = viewModel.isCollapsed(sectionID: id)
                 Section {
                     if !collapsed {
-                        SavedRouteRows(model: viewModel.savedRoutes)
+                        SavedRouteRows(model: viewModel.savedRoutes, departures: viewModel.savedRouteDepartures)
                     }
                 } header: {
                     sectionHeader(id: id, title: SavedRouteRows.sectionTitle, collapsed: collapsed)

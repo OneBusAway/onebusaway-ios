@@ -24,7 +24,7 @@ struct RecentStopsNavigationHandler {
 /// The Recent tab: displays active arrival alarms (when present) and recently
 /// viewed transit stops, with swipe actions for quick bookmarking and deletion.
 struct RecentStopsListView: View {
-    @ObservedObject var viewModel: RecentStopsViewModel
+    let viewModel: RecentStopsViewModel
     let navigation: RecentStopsNavigationHandler
 
     /// The alarm rows' bell and chevron. Not `brand`, which is 2.8:1 on white.

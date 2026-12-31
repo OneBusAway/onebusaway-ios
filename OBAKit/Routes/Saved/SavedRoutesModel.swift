@@ -23,6 +23,11 @@ final class SavedRoutesModel: NSObject, RegionsServiceDelegate {
     /// Every region's saved routes: a route page can outlive a region change.
     private var allRoutes: [SavedRoute] = []
 
+    /// Where each route stops, by `SavedRoute.id`, for the ones a list needed.
+    /// Kept here until the app quits because the map panel makes a new list each
+    /// time it opens, and stops rarely change.
+    private(set) var stopsForRoutes: [SavedRoute.ID: StopsForRoute] = [:]
+
     @ObservationIgnored private let store: any UserDataStore
     @ObservationIgnored private let regionsService: RegionsService
     @ObservationIgnored private let openRoute: (RouteDestination) -> Void
@@ -76,6 +81,12 @@ final class SavedRoutesModel: NSObject, RegionsServiceDelegate {
 
     func delete(_ savedRoute: SavedRoute) {
         store.delete(savedRoute: savedRoute)
+    }
+
+    func loadStops(for savedRoute: SavedRoute, using apiService: RESTAPIService) async throws {
+        let stops = try await apiService.getStopsForRoute(routeID: savedRoute.route.id).entry
+        try Task.checkCancellation()
+        stopsForRoutes[savedRoute.id] = stops
     }
 
     // MARK: - Loading

@@ -28,7 +28,7 @@ struct MoreAgenciesView: View {
     /// tabs' action sheet sat.
     let matchesClassicTabs: Bool
 
-    @StateObject private var viewModel: AgenciesViewModel
+    @StateObject private var viewModelOwner: ViewModelOwner<AgenciesViewModel>
 
     init(
         application: Application,
@@ -42,10 +42,12 @@ struct MoreAgenciesView: View {
         self.onShowWebsite = onShowWebsite
         self.onSelectRoutes = onSelectRoutes
         self.onSelectOnDemandAgency = onSelectOnDemandAgency
-        _viewModel = StateObject(wrappedValue: AgenciesViewModel(application: application))
+        _viewModelOwner = StateObject(wrappedValue: ViewModelOwner(AgenciesViewModel(application: application)))
     }
 
     var body: some View {
+        @Bindable var viewModel = viewModelOwner.viewModel
+
         Group {
             if viewModel.isLoading && viewModel.agencies.isEmpty {
                 ProgressView(Strings.loading)

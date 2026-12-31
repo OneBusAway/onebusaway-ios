@@ -22,7 +22,7 @@ import OBAKitCore
 struct RecentStopsSheetView: View {
     let application: Application
 
-    @StateObject private var viewModel: RecentStopsViewModel
+    @StateObject private var viewModelOwner: ViewModelOwner<RecentStopsViewModel>
     @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isHomeSheetTab) private var isHomeSheetTab
@@ -31,8 +31,10 @@ struct RecentStopsSheetView: View {
 
     init(application: Application) {
         self.application = application
-        _viewModel = StateObject(wrappedValue: RecentStopsViewModel(application: application))
+        _viewModelOwner = StateObject(wrappedValue: ViewModelOwner(RecentStopsViewModel(application: application)))
     }
+
+    private var viewModel: RecentStopsViewModel { viewModelOwner.viewModel }
 
     var body: some View {
         content

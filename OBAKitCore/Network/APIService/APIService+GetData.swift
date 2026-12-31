@@ -44,71 +44,15 @@ extension APIService {
         }
         guard allowsRetries, Self.isIdempotent(request: request) else {
             let started = readClock()
-            let (data, response) = try await Self.performData(for: request, dataLoader: loader, logger: requestLogger)
+            let (data, response) = try await performAPIDataRequest(for: request, dataLoader: loader, logger: requestLogger)
             return APIDataResponse(data: data, response: response, requestStartedAt: started)
         }
         let policy = retryPolicy
         return try await policy.execute { _ in
             let started = readClock()
-            let (data, response) = try await Self.performData(for: request, dataLoader: loader, logger: requestLogger)
+            let (data, response) = try await performAPIDataRequest(for: request, dataLoader: loader, logger: requestLogger)
             return APIDataResponse(data: data, response: response, requestStartedAt: started)
         }
-    }
-
-    private static func performData(for request: URLRequest, dataLoader: URLDataLoader, logger: os.Logger) async throws -> (Data, HTTPURLResponse) {
-        let (data, response): (Data, URLResponse)
-        do {
-            // Per-request begin/finish is high-volume trace detail (the unit-test
-            // suite alone fires ~1,600 mocked requests), so log it at `.debug` to
-            // keep it out of the default os_log / CI capture. Failures below stay
-            // at `.error`.
-            logger.debug("Begin network request for \(request.loggableURL, privacy: .public)")
-            (data, response) = try await dataLoader.data(for: request)
-            logger.debug("Finish network request for \(request.loggableURL, privacy: .public)")
-        } catch let error as NSError {
-            logger.error("Failed network request for \(request.loggableURL, privacy: .public): \(ErrorReport.sanitizedForReporting(error) as NSError, privacy: .public)")
-            if Self.errorLooksLikeCaptivePortal(error) {
-                throw APIError.captivePortal
-            } else {
-                throw error
-            }
-        }
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            logger.error("Failed network request for \(request.loggableURL, privacy: .public): missing response.")
-            throw APIError.networkFailure(nil)
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            if httpResponse.statusCode == 404 {
-                logger.error("Failed network request for \(request.loggableURL, privacy: .public): 404 not found.")
-                throw APIError.requestNotFound(httpResponse)
-            } else {
-                logger.error("Failed network request for \(request.loggableURL, privacy: .public): HTTP \(httpResponse.statusCode, privacy: .public).")
-                throw APIError.requestFailure(httpResponse)
-            }
-        }
-
-        // The REST API doesn't do a good job of surfacing what should be 404 errors.
-        // If you request a valid endpoint, but provide it with a bogus piece of
-        // data (e.g. a non-existent Stop ID), it should return a 404 error to you.
-        // Instead, it gives a 200 and a blank body.
-        //
-        // Only GETs are covered by this: for a DELETE, an empty body is the expected
-        // shape of *success* (the sidecar's alarm and live activity endpoints answer
-        // with a bare 204, and older deployments with a bare 200), so applying the
-        // heuristic there reported every successful delete as a missing resource.
-        if request.httpMethod == "GET" && httpResponse.expectedContentLength == 0 && httpResponse.statusCode == 200 {
-            logger.error("Failed network request for \(request.loggableURL, privacy: .public): 404 not found.")
-            throw APIError.requestNotFound(httpResponse)
-        }
-
-        if request.httpMethod == "GET" && data.isEmpty {
-            logger.error("Failed network request for \(request.loggableURL, privacy: .public): missing response body.")
-            throw APIError.noResponseBody
-        }
-
-        return (data, httpResponse)
     }
 
     nonisolated func getDataWithRequestStart(
@@ -284,19 +228,79 @@ extension APIService {
     }
 
     nonisolated static func errorLooksLikeCaptivePortal(_ error: NSError) -> Bool {
-        if error.domain == NSCocoaErrorDomain && error.code == 3840 {
-            return true
-        }
-
-        // The literal value of `kCFErrorDomainCFNetwork`. watchOS has no
-        // CFNetwork, so the symbol cannot be named in code that builds there;
-        // CaptivePortalDetectionTests pins this string against the real constant.
-        if error.domain == "kCFErrorDomainCFNetwork" && error.code == NSURLErrorAppTransportSecurityRequiresSecureConnection {
-            return true
-        }
-
-        return false
+        isCaptivePortalError(error)
     }
+}
+
+private func isCaptivePortalError(_ error: NSError) -> Bool {
+    if error.domain == NSCocoaErrorDomain && error.code == 3840 {
+        return true
+    }
+
+    // The literal value of `kCFErrorDomainCFNetwork`. watchOS has no
+    // CFNetwork, so the symbol cannot be named in code that builds there;
+    // CaptivePortalDetectionTests pins this string against the real constant.
+    if error.domain == "kCFErrorDomainCFNetwork" && error.code == NSURLErrorAppTransportSecurityRequiresSecureConnection {
+        return true
+    }
+
+    return false
+}
+
+private func performAPIDataRequest(for request: URLRequest, dataLoader: URLDataLoader, logger: os.Logger) async throws -> (Data, HTTPURLResponse) {
+    let (data, response): (Data, URLResponse)
+    do {
+        // Per-request begin/finish is high-volume trace detail (the unit-test
+        // suite alone fires ~1,600 mocked requests), so log it at `.debug` to
+        // keep it out of the default os_log / CI capture. Failures below stay
+        // at `.error`.
+        logger.debug("Begin network request for \(request.loggableURL, privacy: .public)")
+        (data, response) = try await dataLoader.data(for: request)
+        logger.debug("Finish network request for \(request.loggableURL, privacy: .public)")
+    } catch let error as NSError {
+        logger.error("Failed network request for \(request.loggableURL, privacy: .public): \(ErrorReport.sanitizedForReporting(error) as NSError, privacy: .public)")
+        if isCaptivePortalError(error) {
+            throw APIError.captivePortal
+        } else {
+            throw error
+        }
+    }
+
+    guard let httpResponse = response as? HTTPURLResponse else {
+        logger.error("Failed network request for \(request.loggableURL, privacy: .public): missing response.")
+        throw APIError.networkFailure(nil)
+    }
+
+    guard 200...299 ~= httpResponse.statusCode else {
+        if httpResponse.statusCode == 404 {
+            logger.error("Failed network request for \(request.loggableURL, privacy: .public): 404 not found.")
+            throw APIError.requestNotFound(httpResponse)
+        } else {
+            logger.error("Failed network request for \(request.loggableURL, privacy: .public): HTTP \(httpResponse.statusCode, privacy: .public).")
+            throw APIError.requestFailure(httpResponse)
+        }
+    }
+
+    // The REST API doesn't do a good job of surfacing what should be 404 errors.
+    // If you request a valid endpoint, but provide it with a bogus piece of
+    // data (e.g. a non-existent Stop ID), it should return a 404 error to you.
+    // Instead, it gives a 200 and a blank body.
+    //
+    // Only GETs are covered by this: for a DELETE, an empty body is the expected
+    // shape of *success* (the sidecar's alarm and live activity endpoints answer
+    // with a bare 204, and older deployments with a bare 200), so applying the
+    // heuristic there reported every successful delete as a missing resource.
+    if request.httpMethod == "GET" && httpResponse.expectedContentLength == 0 && httpResponse.statusCode == 200 {
+        logger.error("Failed network request for \(request.loggableURL, privacy: .public): 404 not found.")
+        throw APIError.requestNotFound(httpResponse)
+    }
+
+    if request.httpMethod == "GET" && data.isEmpty {
+        logger.error("Failed network request for \(request.loggableURL, privacy: .public): missing response body.")
+        throw APIError.noResponseBody
+    }
+
+    return (data, httpResponse)
 }
 
 extension URLRequest {

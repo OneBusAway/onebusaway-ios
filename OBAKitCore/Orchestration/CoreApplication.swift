@@ -129,7 +129,7 @@ open class CoreApplication: NSObject,
     public let networkPathPolicy: NetworkPathPolicy
 
     /// Non-nil when this instance created `networkPathPolicy` and owns its monitor lifecycle.
-    nonisolated(unsafe) private let ownedNetworkPathPolicy: NetworkPathPolicy?
+    private let ownedNetworkPathPolicy: NetworkPathPolicy?
 
     public init(config: CoreAppConfig) {
         self.config = config

@@ -9,10 +9,12 @@
 
 import Combine
 import Foundation
+import Observation
 import OBAKitCore
 
 @MainActor
-final class RecentStopsViewModel: ObservableObject {
+@Observable
+final class RecentStopsViewModel {
 
     enum BookmarkToggleResult: Equatable {
         case added
@@ -21,18 +23,18 @@ final class RecentStopsViewModel: ObservableObject {
         case unavailable
     }
 
-    @Published private(set) var alarms: [Alarm] = []
-    @Published private(set) var recentStops: [Stop] = []
-    @Published private(set) var bookmarkedStopIDs: Set<StopID> = []
-    @Published var isShowingMultipleBookmarksAlert = false
-    @Published private(set) var pendingBookmarkDeletion: Bookmark?
+    private(set) var alarms: [Alarm] = []
+    private(set) var recentStops: [Stop] = []
+    private(set) var bookmarkedStopIDs: Set<StopID> = []
+    var isShowingMultipleBookmarksAlert = false
+    private(set) var pendingBookmarkDeletion: Bookmark?
 
     private let application: Application
     // `viewWillAppear` calls `loadData()` every time the Recent tab is shown; without
     // this flag a user with no current region would flood the log on every tab switch.
-    private var didWarnNilRegion = false
+    @ObservationIgnored private var didWarnNilRegion = false
     private let pendingAlarmDeletions: PendingAlarmDeletions
-    private var cancellables = Set<AnyCancellable>()
+    @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
     init(application: Application) {
         self.application = application

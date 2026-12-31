@@ -84,6 +84,9 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     private let application: Application
     private var dataLoader: BookmarkDataLoader!
 
+    /// Between `start()` and `deactivate()`.
+    private var isOnScreen = false
+
     private enum UserDefaultsKey: String {
         case sortByGroup = "OBABookmarksController_SortBookmarksByGroup"
         /// Same key (and `Set<String>` JSON encoding) as the legacy controller's
@@ -93,7 +96,8 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
 
     // MARK: - Init
 
-    init(application: Application) {
+    /// - Parameter clock: Times the refreshes of the saved routes' departures.
+    init(application: Application, clock: any Clock<Duration> = ContinuousClock()) {
         self.application = application
         application.userDefaults.register(defaults: [UserDefaultsKey.sortByGroup.rawValue: true])
         self.sortByGroup = application.userDefaults.bool(forKey: UserDefaultsKey.sortByGroup.rawValue)
@@ -103,6 +107,7 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         self.collapsedSectionIDs = decodedCollapsedSections ?? []
         super.init()
         self.dataLoader = BookmarkDataLoader(application: application, delegate: self, savedArrivals: application.savedArrivals)
+        self.savedRouteDepartures = SavedRouteDepartures(application: application, bookmarkLoader: dataLoader, clock: clock)
         // Distance sorting needs the user's location, which often arrives after
         // `start()` — especially on cold launch, and possibly after every
         // fetch has landed — so without this the group-sort fallback could
@@ -133,6 +138,7 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         NotificationCenter.default.removeObserver(self)
         application.locationService.removeDelegate(self)
         dataLoader?.cancelUpdates()
+        savedRouteDepartures?.stop()
     }
 
     // MARK: - Lifecycle
@@ -141,13 +147,17 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     /// immediately (arrival data arrives asynchronously) and starts the
     /// 30-second refresh cycle.
     func start() {
+        isOnScreen = true
         rebuildSections()
         dataLoader.loadData()
+        updateSavedRoutePolling()
     }
 
     /// Call from `viewWillDisappear` / `.onDisappear`.
     func deactivate() {
+        isOnScreen = false
         dataLoader.cancelUpdates()
+        updateSavedRoutePolling()
     }
 
     // MARK: - Refresh
@@ -160,8 +170,15 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     /// *that batch* drains (or is retired by `deactivate()`). The loader scopes
     /// the await to the batch this call started, so a previously in-flight
     /// auto-refresh batch completing first can't end the pull early.
+    ///
+    /// Waits for the saved routes' departures as well.
     func refreshAndWait() async {
+        async let savedRoutes: Void = savedRouteDepartures.refreshAndWait()
         await dataLoader.loadDataAndWait()
+        await savedRoutes
+        if savedRouteDepartures.lastRefreshFailed {
+            lastRefreshHadError = true
+        }
     }
 
     // MARK: - Sort
@@ -175,8 +192,21 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     // MARK: - Saved Routes
 
     /// The routes listed below `sections`. They aren't one of those: a saved
-    /// route is in no group, has no stop to sort by distance, and loads no arrivals.
+    /// route is in no group and has no stop of its own to sort by distance.
     var savedRoutes: SavedRoutesModel { application.savedRoutes }
+
+    /// Their next departures. Apart from `sections`, so that loading one doesn't
+    /// redraw the other.
+    private(set) var savedRouteDepartures: SavedRouteDepartures!
+
+    /// They load only while the rider can see them.
+    private func updateSavedRoutePolling() {
+        if isOnScreen, !isCollapsed(sectionID: Self.savedRoutesSectionID) {
+            savedRouteDepartures.start()
+        } else {
+            savedRouteDepartures.stop()
+        }
+    }
 
     /// Persisted in `collapsedSectionIDs` when the rider collapses the Routes
     /// section, so don't rename it.
@@ -201,6 +231,7 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         } else {
             collapsedSectionIDs.insert(sectionID)
         }
+        updateSavedRoutePolling()
 
         do {
             try application.userDefaults.encodeUserDefaultsObjects(collapsedSectionIDs, key: UserDefaultsKey.collapsedSections.rawValue)
@@ -369,6 +400,7 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         // loudly if the loader's contract ever changes.
         MainActor.assumeIsolated {
             rebuildSections()
+            savedRouteDepartures.takeBookmarkDepartures()
             didUpdateSubject.send()
         }
     }
@@ -380,6 +412,7 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
             if !isLoading {
                 self.lastRefreshHadError = dataLoader.lastBatchHadError
                 refreshStopBookmarkRows()
+                savedRouteDepartures.takeBookmarkDepartures()
             }
             self.isLoading = isLoading
         }
@@ -429,6 +462,15 @@ extension BookmarksViewModel: LocationServiceDelegate {
         // manager was created on — the main thread here (see LocationService).
         MainActor.assumeIsolated {
             rebuildSections()
+            savedRouteDepartures.locationChanged()
+        }
+    }
+
+    /// Without permission the saved routes' times go: they'd be for wherever the
+    /// rider last was.
+    nonisolated func locationService(_ service: LocationService, authorizationStatusChanged status: CLAuthorizationStatus) {
+        MainActor.assumeIsolated {
+            savedRouteDepartures.locationChanged()
         }
     }
 }
