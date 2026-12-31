@@ -136,11 +136,7 @@ public struct WatchRootView: View {
             applyPendingStopRoute()
 
             if searchService == nil {
-                searchService = WatchSearchService(
-                    apiServiceProvider: { [weak host] in host?.apiService },
-                    regionProvider: { [weak host] in host?.currentRegion },
-                    userDefaults: host.userDefaults
-                )
+                searchService = makeSearchService()
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -177,6 +173,15 @@ public struct WatchRootView: View {
                 .environment(host)
         }
         .watchSensoryHaptics(trigger: host.alightingMonitor.lastHapticTrigger)
+    }
+
+    private func makeSearchService() -> WatchSearchService {
+        let host = self.host
+        return WatchSearchService(
+            apiServiceProvider: { [weak host] in host?.apiService },
+            regionProvider: { [weak host] in host?.currentRegion },
+            userDefaults: host.userDefaults
+        )
     }
 
     private func applyPendingStopRoute() {

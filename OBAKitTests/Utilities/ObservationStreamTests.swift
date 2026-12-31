@@ -166,4 +166,32 @@ struct ObservationStreamTests {
         #expect(await activeTask.value == [1, 2])
         _ = await cancelledTask.value
     }
+
+    @Test func `observeOnMainActor filters by poster identity and stops after cancellation`() async {
+        let center = NotificationCenter()
+        let name = Notification.Name("ObservationStreamTests.observeOnMainActor")
+        let target = NSObject()
+        let other = NSObject()
+        var received = 0
+
+        let task = center.observeOnMainActor(named: name, object: target) {
+            received += 1
+        }
+
+        center.post(name: name, object: other)
+        center.post(name: name, object: nil)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(received == 0)
+
+        center.post(name: name, object: target)
+        await waitUntil { received == 1 }
+        #expect(received == 1)
+
+        task.cancel()
+        await task.value
+
+        center.post(name: name, object: target)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(received == 1)
+    }
 }

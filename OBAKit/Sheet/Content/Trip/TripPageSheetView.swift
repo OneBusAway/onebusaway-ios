@@ -179,7 +179,10 @@ private struct TripPageSheetContent: View {
     }
 
     private func page(viewModel: TripViewModel, focusDriver: TripMapFocusDriver) -> some View {
-        pageView(viewModel: viewModel, focusDriver: focusDriver)
+        let currentDeparture: () -> ArrivalDeparture? = { [weak viewModel] in
+            viewModel?.tripConvertible.arrivalDeparture
+        }
+        return pageView(viewModel: viewModel, focusDriver: focusDriver)
         .accessibilityAction(.escape) { onClose() }
         .keepsScreenAwake()
         .refreshesOnForeground(
@@ -194,9 +197,7 @@ private struct TripPageSheetContent: View {
             }
         )
         .onAppear {
-            presenter.currentDeparture = { [weak viewModel] in
-                viewModel?.tripConvertible.arrivalDeparture
-            }
+            presenter.currentDeparture = currentDeparture
             focusDriver.bind(to: viewModel, userDefaults: userDefaults)
             presenter.refreshAlarmState(for: viewModel.tripConvertible.arrivalDeparture)
             if !isCoveredBySheet {
