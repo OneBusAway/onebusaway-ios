@@ -73,6 +73,7 @@ final class MapCameraCoordinator {
     var onViewportSettled: (MKMapRect) -> Void = { _ in }
     var onForwardLayersViewport: (MKMapRect) -> Void = { _ in }
     var onRefreshBookmarkLabels: () -> Void = {}
+    var onRefreshStopAnnotationsForViewport: () -> Void = {}
     var onRemoveStopAnnotationsPreservingSelection: () -> Void = {}
     var onNotifyStopMarkersChanged: () -> Void = {}
     var onRefreshVisibleStopLabels: (Bool) -> Void = { _ in }
@@ -300,6 +301,7 @@ final class MapCameraCoordinator {
             return
         }
 
+        onRefreshStopAnnotationsForViewport()
         onRefreshVisibleStopLabels(shouldHideExtraStopAnnotationData)
         scheduleRegionChangeTimer()
     }

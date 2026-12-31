@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import MapKit
 import OBAKitCore
 
 /// The add/remove set `displayUniqueStopAnnotations` should apply. Extracted so
@@ -27,6 +28,90 @@ enum StopAnnotationSync {
         var bookmarkIDsToRemove: Set<UUID>
         var stopIDsToAdd: Set<StopID>
         var bookmarkIDsToAdd: Set<UUID>
+
+        var isEmpty: Bool {
+            stopIDsToRemove.isEmpty
+                && bookmarkIDsToRemove.isEmpty
+                && stopIDsToAdd.isEmpty
+                && bookmarkIDsToAdd.isEmpty
+        }
+    }
+
+    /// Computes annotation diffs after culling `incomingStops` through a
+    /// `SpatialStopIndex` viewport query and visibility-first priority cap
+    /// (`in-viewport > band-only`, then `high-frequency > nearest center`).
+    ///
+    /// Bookmarked stops render as `Bookmark` annotations and selected
+    /// unbookmarked stops are always preserved; both are excluded from the
+    /// candidate pool before capping so bookmarks never consume stop slots
+    /// and selected stops are counted exactly once against `maxStopCount`.
+    static func changes(
+        existingStopIDs: Set<StopID>,
+        existingBookmarks: [BookmarkRef],
+        incomingStops: [Stop],
+        viewport: MKCoordinateRegion?,
+        spanFactor: Double = 1.5,
+        maxStopCount: Int? = nil,
+        spatialIndex: SpatialStopIndex? = nil,
+        bookmarksByStopID: [StopID: UUID],
+        selectedStopIDs: Set<StopID>,
+        isStopsLayerEnabled: Bool,
+        preserveStopsOutsideIncoming: Bool = false
+    ) -> Changes {
+        Logger.Signpost.measure("StopAnnotationSyncDiff") {
+            let incomingStopIDs: Set<StopID>
+            if preserveStopsOutsideIncoming || !isStopsLayerEnabled {
+                incomingStopIDs = []
+            } else {
+                let bookmarkedStopIDs = Set(bookmarksByStopID.keys)
+                let selectedUnbookmarkedIDs = selectedStopIDs.subtracting(bookmarkedStopIDs)
+
+                let rawCandidates: [Stop]
+                if let viewport {
+                    let index = spatialIndex ?? SpatialStopIndex(stops: incomingStops)
+                    rawCandidates = index.stops(in: viewport, spanFactor: spanFactor)
+                } else {
+                    rawCandidates = incomingStops
+                }
+
+                if let maxStopCount {
+                    var excluded = bookmarkedStopIDs
+                    excluded.formUnion(selectedUnbookmarkedIDs)
+                    let eligibleCandidates = rawCandidates.filter { excluded.insert($0.id).inserted }
+                    let availableSlots = max(0, maxStopCount - selectedUnbookmarkedIDs.count)
+
+                    if eligibleCandidates.count > availableSlots {
+                        let center = viewport?.center
+                            ?? eligibleCandidates.first?.coordinate
+                            ?? incomingStops.first?.coordinate
+                            ?? CLLocationCoordinate2D(latitude: 0, longitude: 0)
+                        let visibleViewport = (viewport != nil && spanFactor > 1.0) ? viewport : nil
+                        let culled = SpatialStopIndex.prioritize(
+                            eligibleCandidates,
+                            center: center,
+                            visibleViewport: visibleViewport,
+                            bookmarkedStopIDs: [],
+                            limit: availableSlots
+                        )
+                        incomingStopIDs = Set(culled.map(\.id))
+                    } else {
+                        incomingStopIDs = Set(eligibleCandidates.map(\.id))
+                    }
+                } else {
+                    incomingStopIDs = Set(rawCandidates.map(\.id))
+                }
+            }
+
+            return changes(
+                existingStopIDs: existingStopIDs,
+                existingBookmarks: existingBookmarks,
+                incomingStopIDs: incomingStopIDs,
+                bookmarksByStopID: bookmarksByStopID,
+                selectedStopIDs: selectedStopIDs,
+                isStopsLayerEnabled: isStopsLayerEnabled,
+                preserveStopsOutsideIncoming: preserveStopsOutsideIncoming
+            )
+        }
     }
 
     static func changes(

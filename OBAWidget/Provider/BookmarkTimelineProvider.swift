@@ -61,21 +61,36 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     func timeline(for configuration: ConfigurationAppIntent, in context: Context) async -> Timeline<BookmarkEntry> {
         let content = await dataProvider.load(for: context.family, groupID: configuration.groupID)
         let now = Date()
+        let isAccessory = BookmarkEntry.isAccessoryFamily(context.family)
 
         // Offline, timetable departures count too once a bookmark's saved arrivals pass,
         // so each one drops off the widget as it leaves without hiding or boosting saved rows.
-        let departureDates = WidgetTimelinePlanner.plannedDepartureDates(
-            departures: content.departures,
-            scheduledDepartures: content.scheduledDepartures,
-            after: now
-        )
-        let plan = context.family == .systemSmall
-            ? CountdownTimelinePlanner().plan(departureDates: departureDates, now: now)
-            : WidgetTimelinePlanner().plan(departureDates: departureDates, now: now)
+        let departureDates = isAccessory
+            ? WidgetTimelinePlanner.plannedBoardableDepartureDates(
+                departures: content.departures,
+                scheduledDepartures: content.scheduledDepartures,
+                after: now
+            )
+            : WidgetTimelinePlanner.plannedDepartureDates(
+                departures: content.departures,
+                scheduledDepartures: content.scheduledDepartures,
+                after: now
+            )
+
+        let plan: WidgetTimelinePlanner.Plan
+        if isAccessory {
+            plan = WidgetTimelinePlanner.singleBookmarkComplication().plan(departureDates: departureDates, now: now)
+        } else if context.family == .systemSmall {
+            plan = CountdownTimelinePlanner().plan(departureDates: departureDates, now: now)
+        } else {
+            plan = WidgetTimelinePlanner().plan(departureDates: departureDates, now: now)
+        }
 
         let entries = plan.entryDates.map { date in
             let visibleDepartures = content.departures.mapValues { departures in
-                WidgetTimelinePlanner.departures(departures, visibleAt: date)
+                isAccessory
+                    ? WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: date)
+                    : WidgetTimelinePlanner.departures(departures, visibleAt: date)
             }
             let relevance = Self.timelineRelevance(
                 departures: visibleDepartures,

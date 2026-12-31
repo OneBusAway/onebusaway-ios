@@ -129,6 +129,9 @@ import OBAKitCore
         fetchTask = nil
         removeAllFromMap()
         services = []
+        if case .unavailable = availability {
+            setAvailability(.available)
+        }
     }
 
     func viewportDidChange(_ mapRect: MKMapRect?) {

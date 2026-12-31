@@ -17,9 +17,12 @@ public enum WidgetKinds {
     /// Registered `kind` of the Home Screen bookmarks widget (`OBAWidget`).
     public static let bookmarksWidget = "OBAWidget"
 
-    /// Every Home Screen widget timeline kind that shows bookmarks, which the
-    /// app reloads when they or their arrivals change.
-    public static let timelineKinds = [bookmarksWidget]
+    /// Registered `kind` of the Lock Screen next-departure accessory widget (`NextDepartureWidget`).
+    public static let nextDepartureWidget = "NextDepartureWidget"
+
+    /// Every Home Screen and Lock Screen widget timeline kind that shows bookmarks,
+    /// which the app reloads when they or their arrivals change.
+    public static let timelineKinds = [bookmarksWidget, nextDepartureWidget]
 
     /// Registered `kind` of the Home Screen nearby stops widget (`NearbyStopsWidget`).
     /// Not in `timelineKinds`: it shows no bookmarks, so the app reloads it only
