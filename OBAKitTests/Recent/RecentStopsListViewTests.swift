@@ -146,6 +146,30 @@ final class RecentStopsListViewTests: OBATestCase {
         populatedHost.view.layoutIfNeeded()
     }
 
+    /// The dialog and the alert show from bindings the body makes, so it has to
+    /// be drawn again when what they read changes.
+    @Test func `Unbookmarking a stop redraws the list to ask first`() throws {
+        let app = createApplication()
+        let region = try #require(app.regionsService.currentRegion)
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        stop.regionIdentifier = region.regionIdentifier
+        app.userDataStore.addRecentStop(stop, region: region)
+        app.userDataStore.add(Bookmark(name: "Home", regionIdentifier: region.regionIdentifier, stop: stop), to: nil)
+        let viewModel = RecentStopsViewModel(application: app)
+        viewModel.loadData()
+        let view = RecentStopsListView(viewModel: viewModel, navigation: makeNavigationHandler())
+        let redraws = ObservedChangeCounter { _ = view.body }
+
+        #expect(viewModel.toggleBookmark(for: stop) == .requiresConfirmation)
+        #expect(redraws.count == 1)
+        viewModel.cancelBookmarkDeletion()
+        #expect(redraws.count == 2)
+
+        app.userDataStore.add(Bookmark(name: "Work", regionIdentifier: region.regionIdentifier, stop: stop), to: nil)
+        #expect(viewModel.toggleBookmark(for: stop) == .multipleBookmarksRequireManagement)
+        #expect(redraws.count == 3)
+    }
+
     /// The bell and chevron need 3:1 on the list; the swipe action's white label
     /// needs 4.5:1 on its tint. `brand` is 2.8:1 for both.
     @Test func `The alarm glyphs and the bookmark swipe action pass contrast in light and dark`() {

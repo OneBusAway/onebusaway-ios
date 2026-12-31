@@ -7,7 +7,6 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import CoreLocation
 import Foundation
 import Testing
@@ -171,14 +170,14 @@ final class NearbyStopsViewModelTests: OBATestCase {
     func `Load stops is loading while the request is in flight`() async {
         let service = buildRESTService(dataLoader: makeDataLoader(stubStops: true))
         let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: service)
-        var values: [Bool] = []
-        // `@Published` replays the current value first.
-        let subscription = viewModel.$isLoading.sink { values.append($0) }
-        defer { subscription.cancel() }
+        let changes = ObservedChangeCounter { _ = viewModel.isLoading }
+        #expect(!viewModel.isLoading)
 
         await viewModel.loadStops()
 
-        #expect(values == [false, true, false])
+        // On, then off again.
+        #expect(changes.count == 2)
+        #expect(!viewModel.isLoading)
     }
 
     // MARK: - Failed load

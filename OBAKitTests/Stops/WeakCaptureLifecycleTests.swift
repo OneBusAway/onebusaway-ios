@@ -40,4 +40,18 @@ final class WeakCaptureLifecycleTests: OBATestCase {
         await drainMainActor()
         #expect(weakController == nil)
     }
+
+    @Test func `RecentStopsViewController and its model deallocate while Delete All follows the list`() async throws {
+        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        var controller: RecentStopsViewController? = RecentStopsViewController(application: app)
+        weak var weakController = controller
+        weak var weakViewModel = controller?.viewModel
+        controller?.loadViewIfNeeded()
+        #expect(weakViewModel != nil)
+
+        controller = nil
+        await drainMainActor()
+        #expect(weakController == nil)
+        #expect(weakViewModel == nil)
+    }
 }

@@ -8,7 +8,7 @@
 //
 
 import Foundation
-import Combine
+import Observation
 import OBAKitCore
 
 /// ViewModel for `MoreAgenciesView`, the Agencies screen in both layouts.
@@ -16,7 +16,8 @@ import OBAKitCore
 /// Owns the agency list fetch, sorting, the ordered agency options sheet
 /// actions, and what each of them does.
 @MainActor
-final class AgenciesViewModel: ObservableObject {
+@Observable
+final class AgenciesViewModel {
 
     /// Actions offered when a rider taps an agency row.
     enum AgencyAction: Hashable {
@@ -37,25 +38,25 @@ final class AgenciesViewModel: ObservableObject {
     // MARK: - Published State
 
     /// Agencies sorted by name. Empty until `loadData()` completes successfully.
-    @Published private(set) var agencies: [AgencyWithCoverage] = []
+    private(set) var agencies: [AgencyWithCoverage] = []
 
     /// A load is in flight.
-    @Published private(set) var isLoading = false
+    private(set) var isLoading = false
 
     /// Why the last load failed. Cleared when the next one starts.
-    @Published private(set) var loadError: Error?
+    private(set) var loadError: Error?
 
     /// The agency whose options are showing. Kept once they close, so the
     /// sheet's title doesn't empty out while it animates away.
-    @Published private(set) var selectedAgency: AgencyWithCoverage?
+    private(set) var selectedAgency: AgencyWithCoverage?
 
-    @Published var isShowingOptions = false
+    var isShowingOptions = false
 
     /// Call Agency found a number it can't dial.
-    @Published var isShowingInvalidPhoneAlert = false
+    var isShowingInvalidPhoneAlert = false
 
     /// The agency website to show in Safari.
-    @Published var safariLink: MoreSafariLink?
+    var safariLink: MoreSafariLink?
 
     // MARK: - Private
 
@@ -63,7 +64,7 @@ final class AgenciesViewModel: ObservableObject {
 
     /// Whether a load has ended with a list or an error to show. One that was
     /// cancelled has neither.
-    private var hasFinishedLoad = false
+    @ObservationIgnored private var hasFinishedLoad = false
 
     // MARK: - Init
 

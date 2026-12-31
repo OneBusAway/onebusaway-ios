@@ -76,7 +76,7 @@ struct NearbyStopsSheetView: View {
 /// The sheet's list. Owns `NearbyStopsViewModel` so the parent can decline to
 /// build one when there's no coordinate.
 private struct NearbyStopsSheetContent: View {
-    @StateObject private var viewModel: NearbyStopsViewModel
+    @StateObject private var viewModelOwner: ViewModelOwner<NearbyStopsViewModel>
     @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.isHomeSheetTab) private var isHomeSheetTab
     @State private var searchText = ""
@@ -90,8 +90,10 @@ private struct NearbyStopsSheetContent: View {
     @State private var hasCompletedFirstLoad = false
 
     init(viewModel: @autoclosure @escaping () -> NearbyStopsViewModel) {
-        _viewModel = StateObject(wrappedValue: viewModel())
+        _viewModelOwner = StateObject(wrappedValue: ViewModelOwner(viewModel()))
     }
+
+    private var viewModel: NearbyStopsViewModel { viewModelOwner.viewModel }
 
     var body: some View {
         NearbyStopsList(
@@ -117,7 +119,7 @@ private struct NearbyStopsSheetContent: View {
 /// layout's `NearbyStopsViewController`. Each of them loads the stops, owns
 /// the search field, and says where a tapped stop goes.
 struct NearbyStopsList: View {
-    @ObservedObject var viewModel: NearbyStopsViewModel
+    let viewModel: NearbyStopsViewModel
     /// The rider's filter. Blank or whitespace shows every stop.
     let searchText: String
     /// False until the first load has finished, so the list shows its spinner

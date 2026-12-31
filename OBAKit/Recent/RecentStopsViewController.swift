@@ -7,7 +7,6 @@
 
 import UIKit
 import SwiftUI
-import Combine
 import OBAKitCore
 
 /// Provides an interface to browse recently-viewed information, mostly `Stop`s.
@@ -17,7 +16,7 @@ public class RecentStopsViewController: UIViewController, AppContext {
 
     let viewModel: RecentStopsViewModel
     private(set) var hostingController: UIHostingController<RecentStopsListView>?
-    private var cancellables = Set<AnyCancellable>()
+    private var recentStopsObservation: Task<Void, Never>?
     private(set) var alarmNavigationTask: Task<Void, Never>?
     private var alarmNavigationGeneration: UInt64 = 0
 
@@ -69,11 +68,9 @@ public class RecentStopsViewController: UIViewController, AppContext {
     }
 
     private func bindViewModel() {
-        viewModel.$recentStops
-            .sink { [weak self] stops in
-                self?.navigationItem.rightBarButtonItem?.isEnabled = !stops.isEmpty
-            }
-            .store(in: &cancellables)
+        recentStopsObservation = observeTracking { [weak self] in
+            self?.updateDeleteAllButtonState()
+        }
     }
 
     private func updateDeleteAllButtonState() {
@@ -81,6 +78,7 @@ public class RecentStopsViewController: UIViewController, AppContext {
     }
 
     isolated deinit {
+        recentStopsObservation?.cancel()
         alarmNavigationTask?.cancel()
     }
 

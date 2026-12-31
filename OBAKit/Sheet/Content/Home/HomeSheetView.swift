@@ -18,7 +18,7 @@ import OBAKitCore
 /// nearby stops, recent stops, a row of shortcuts, and last the ways into
 /// the map's options, settings and More. See `HomeTab`.
 struct HomeSheetView: View {
-    @StateObject private var viewModelOwner: ViewModelOwner
+    @StateObject private var viewModelOwner: ViewModelOwner<HomeSheetViewModel>
     @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
@@ -73,18 +73,6 @@ struct HomeSheetView: View {
         self.onSelectAlert = onSelectAlert
         self.onOpenSettings = onOpenSettings
         _viewModelOwner = StateObject(wrappedValue: ViewModelOwner(viewModel()))
-    }
-
-    /// Keeps the view model for as long as the view lasts. `@State` would build
-    /// another each time the view is initialized, only to drop it, and building
-    /// one reads the store and adds it to the app's services as a delegate.
-    /// `@StateObject` builds its object once, when the view is first drawn.
-    private final class ViewModelOwner: ObservableObject {
-        let viewModel: HomeSheetViewModel
-
-        init(_ viewModel: HomeSheetViewModel) {
-            self.viewModel = viewModel
-        }
     }
 
     private var viewModel: HomeSheetViewModel { viewModelOwner.viewModel }

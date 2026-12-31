@@ -8,7 +8,7 @@
 //
 
 import Foundation
-import Combine
+import Observation
 import OBAKitCore
 
 /// ViewModel for `MoreAlertsView`, the Alerts screen in both layouts.
@@ -17,24 +17,30 @@ import OBAKitCore
 /// collapsed-section set. Adopts `AgencyAlertsDelegate` directly so the view
 /// doesn't need to bridge store updates.
 @MainActor
-final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDelegate {
+@Observable
+final class AgencyAlertsViewModel: NSObject, AgencyAlertsDelegate {
 
     // MARK: - Published State
 
     /// Deduplicated alerts (by `id`), in the order returned by the store.
-    @Published private(set) var alerts: [AgencyAlert] = []
+    private(set) var alerts: [AgencyAlert] = []
 
     /// `true` while a refresh is in flight; flips to `false` on the next
     /// `agencyAlertsUpdated()` callback.
-    @Published private(set) var isLoading: Bool = false
+    private(set) var isLoading: Bool = false
 
     /// The last refresh failed, so an empty `alerts` doesn't mean there are none.
-    @Published private(set) var loadFailed: Bool = false
+    private(set) var loadFailed: Bool = false
 
     /// IDs of collapsed sections.
-    @Published var collapsedSections: Set<String> = []
+    var collapsedSections: Set<String> = []
 
     // MARK: - Private
+
+    /// Counts the store's calls. The read marks and the region can change while
+    /// `alerts` stays equal, which tells no observer, so what looks them up
+    /// reads this too.
+    private var storeRevision = 0
 
     private let application: Application
     private let alertsStore: AgencyAlertsStore
@@ -68,8 +74,13 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
     /// keeps its spinner until then.
     func refresh() async {
         reloadServerData()
+        let (load, continuation) = AsyncStream<Void>.makeStream()
+        let observation = observeTracking(track: { self.isLoading }, apply: { isLoading in
+            if !isLoading { continuation.finish() }
+        })
+        defer { observation.cancel() }
         // Ends with the pull's task too, so leaving the screen never strands it.
-        for await isLoading in $isLoading.values where !isLoading { return }
+        for await _ in load {}
     }
 
     /// Collapses the section a tapped header belongs to, or expands it again.
@@ -105,18 +116,21 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
 
     /// Shown under `emptyStateTitle`: the region the alerts would be for.
     var emptyStateDescription: String? {
-        application.currentRegion?.name
+        _ = storeRevision
+        return application.currentRegion?.name
     }
 
     // MARK: - AgencyAlertsDelegate
 
     func agencyAlertsUpdated() {
+        storeRevision &+= 1
         alerts = dedupedAlerts()
         loadFailed = false
         isLoading = false
     }
 
     func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error) {
+        storeRevision &+= 1
         loadFailed = true
         isLoading = false
     }
@@ -141,8 +155,11 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
         }.sorted(by: \.id)
     }
 
-    func isAlertUnread(_ alert: AgencyAlert) -> Bool {
-        alertsStore.isAlertUnread(alert)
+    /// The IDs of the alerts to mark unread. For the list to read once: a row
+    /// that read the marks itself would be drawn twice at each store update.
+    var unreadAlertIDs: Set<String> {
+        _ = storeRevision
+        return Set(alerts.lazy.filter(alertsStore.isAlertUnread).map(\.id))
     }
 
     // MARK: - Helpers
