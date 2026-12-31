@@ -41,8 +41,10 @@ targets:
         UIBackgroundModes:
           - location
         # App-neutral: the system prefixes the app name. Translations live in
-        # <locale>.lproj/InfoPlist.strings beside this file.
-        NSLocationWhenInUseUsageDescription: See where you are in relation to transit, and help you navigate more easily.
+        # <locale>.lproj/InfoPlist.strings beside this file. The second sentence
+        # accounts for the `location` background mode above, which only Alert Me
+        # to Get Off uses (WatchAlightingMonitor).
+        NSLocationWhenInUseUsageDescription: "See where you are in relation to transit, and help you navigate more easily. When you turn on Alert Me to Get Off, your location is also used while the app is in the background, until you reach your stop."
         # Export compliance, matching the iOS app (Apps/Shared/app_shared.yml).
         ITSAppUsesNonExemptEncryption: false
     settings:

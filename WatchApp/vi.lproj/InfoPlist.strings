@@ -1,1 +1,1 @@
-"NSLocationWhenInUseUsageDescription" = "Xem vị trí của bạn so với mạng lưới giao thông công cộng và giúp bạn di chuyển dễ dàng hơn.";
+"NSLocationWhenInUseUsageDescription" = "Xem vị trí của bạn so với mạng lưới giao thông công cộng và giúp bạn di chuyển dễ dàng hơn. Khi bạn bật “Báo tôi xuống trạm”, vị trí của bạn cũng được dùng khi ứng dụng chạy nền, cho đến khi bạn đến trạm của mình.";
