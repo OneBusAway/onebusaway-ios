@@ -131,7 +131,7 @@ jobs:
     - name: Test App Intents and white-label tooling
       if: always()
       run: |
-        python3 -m unittest scripts/test_check_app_intents.py scripts/test_new_whitelabel_app.py scripts/test_validate_privacy_manifests.py
+        python3 -m unittest scripts/test_check_app_intents.py scripts/test_new_whitelabel_app.py scripts/test_validate_privacy_manifests.py scripts/test_validate_watch_localizations.py
 
   # Builds the shipping iOS app and its tests, generated with --no-watch, and
   # hands the test products to the `test` job. The release lane
