@@ -2562,3 +2562,6 @@
 "settings_controller.backup_section.export" = "Xuất tệp sao lưu";
 "settings_controller.backup_section.import" = "Nhập tệp sao lưu";
 "settings_controller.backup_section.import_success" = "Đã khôi phục bản sao lưu.";
+"trip.transfer.comfortable_fmt" = "Chuyển tuyến %d phút";
+"trip.transfer.tight_fmt" = "Chuyển tuyến gấp %d phút";
+"trip.transfer.missed" = "Lỡ chuyến nối tiếp";

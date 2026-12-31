@@ -2562,3 +2562,6 @@
 "settings_controller.backup_section.export" = "I-export ang Backup Archive";
 "settings_controller.backup_section.import" = "I-import ang Backup Archive";
 "settings_controller.backup_section.import_success" = "Naibalik na ang backup.";
+"trip.transfer.comfortable_fmt" = "%d min na paglipat";
+"trip.transfer.tight_fmt" = "Masikip na %d min na paglipat";
+"trip.transfer.missed" = "Hindi naabutan ang koneksyon";

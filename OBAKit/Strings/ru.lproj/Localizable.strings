@@ -2562,3 +2562,6 @@
 "settings_controller.backup_section.export" = "Экспортировать архив резервной копии";
 "settings_controller.backup_section.import" = "Импортировать архив резервной копии";
 "settings_controller.backup_section.import_success" = "Резервная копия восстановлена.";
+"trip.transfer.comfortable_fmt" = "Пересадка %d мин";
+"trip.transfer.tight_fmt" = "Короткая пересадка %d мин";
+"trip.transfer.missed" = "Пересадка пропущена";

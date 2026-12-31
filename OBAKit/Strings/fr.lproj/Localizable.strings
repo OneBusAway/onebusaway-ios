@@ -2562,3 +2562,6 @@
 "settings_controller.backup_section.export" = "Exporter l’archive de sauvegarde";
 "settings_controller.backup_section.import" = "Importer l’archive de sauvegarde";
 "settings_controller.backup_section.import_success" = "Sauvegarde restaurée.";
+"trip.transfer.comfortable_fmt" = "Correspondance en %d min";
+"trip.transfer.tight_fmt" = "Correspondance serrée en %d min";
+"trip.transfer.missed" = "Correspondance manquée";

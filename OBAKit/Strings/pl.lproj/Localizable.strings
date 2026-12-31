@@ -2562,3 +2562,6 @@
 "settings_controller.backup_section.export" = "Eksportuj archiwum kopii zapasowej";
 "settings_controller.backup_section.import" = "Importuj archiwum kopii zapasowej";
 "settings_controller.backup_section.import_success" = "Przywrócono kopię zapasową.";
+"trip.transfer.comfortable_fmt" = "Przesiadka za %d min";
+"trip.transfer.tight_fmt" = "Krótka przesiadka: %d min";
+"trip.transfer.missed" = "Utracona przesiadka";

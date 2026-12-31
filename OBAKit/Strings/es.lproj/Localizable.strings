@@ -2562,3 +2562,6 @@
 "settings_controller.backup_section.export" = "Exportar archivo de respaldo";
 "settings_controller.backup_section.import" = "Importar archivo de respaldo";
 "settings_controller.backup_section.import_success" = "Respaldo restaurado.";
+"trip.transfer.comfortable_fmt" = "Transbordo de %d min";
+"trip.transfer.tight_fmt" = "Transbordo ajustado de %d min";
+"trip.transfer.missed" = "Conexión perdida";

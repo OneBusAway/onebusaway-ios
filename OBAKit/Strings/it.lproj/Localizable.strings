@@ -2562,3 +2562,6 @@
 "settings_controller.backup_section.export" = "Esporta archivio di backup";
 "settings_controller.backup_section.import" = "Importa archivio di backup";
 "settings_controller.backup_section.import_success" = "Backup ripristinato.";
+"trip.transfer.comfortable_fmt" = "Cambio in %d min";
+"trip.transfer.tight_fmt" = "Cambio stretto in %d min";
+"trip.transfer.missed" = "Coincidenza persa";

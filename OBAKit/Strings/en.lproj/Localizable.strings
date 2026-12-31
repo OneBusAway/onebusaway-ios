@@ -2686,3 +2686,6 @@
 "settings_controller.backup_section.export" = "Export Backup Archive";
 "settings_controller.backup_section.import" = "Import Backup Archive";
 "settings_controller.backup_section.import_success" = "Backup restored.";
+"trip.transfer.comfortable_fmt" = "%d min transfer";
+"trip.transfer.tight_fmt" = "%d min tight transfer";
+"trip.transfer.missed" = "Missed connection";

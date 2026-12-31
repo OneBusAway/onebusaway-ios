@@ -2562,3 +2562,6 @@
 "settings_controller.backup_section.export" = "تصدير أرشيف النسخ الاحتياطي";
 "settings_controller.backup_section.import" = "استيراد أرشيف النسخ الاحتياطي";
 "settings_controller.backup_section.import_success" = "تمت استعادة النسخة الاحتياطية.";
+"trip.transfer.comfortable_fmt" = "%d دقيقة للتحويل";
+"trip.transfer.tight_fmt" = "تحويل ضيق خلال %d دقيقة";
+"trip.transfer.missed" = "فاتتك الرحلة المتصلة";

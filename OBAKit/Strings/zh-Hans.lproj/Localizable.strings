@@ -2562,3 +2562,6 @@
 "settings_controller.backup_section.export" = "导出备份存档";
 "settings_controller.backup_section.import" = "导入备份存档";
 "settings_controller.backup_section.import_success" = "备份已恢复。";
+"trip.transfer.comfortable_fmt" = "%d 分钟换乘";
+"trip.transfer.tight_fmt" = "%d 分钟紧张换乘";
+"trip.transfer.missed" = "错过换乘";

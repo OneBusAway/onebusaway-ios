@@ -2562,3 +2562,6 @@
 "settings_controller.backup_section.export" = "백업 아카이브 내보내기";
 "settings_controller.backup_section.import" = "백업 아카이브 가져오기";
 "settings_controller.backup_section.import_success" = "백업이 복원되었습니다.";
+"trip.transfer.comfortable_fmt" = "환승 %d분";
+"trip.transfer.tight_fmt" = "촉박한 환승 %d분";
+"trip.transfer.missed" = "연결편을 놓쳤습니다";
