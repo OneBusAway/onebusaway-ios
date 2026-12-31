@@ -21,6 +21,7 @@ struct SearchListSection: Identifiable {
 enum SearchListSectionType: String, Hashable {
     case bookmarkedRoutes
     case recentRoutes
+    case regionRoutes
     case recentStops
     case recentMapItems
     case bookmarks

@@ -14,7 +14,7 @@ import Testing
 @testable import OBAKit
 @testable import OBAKitCore
 
-/// The search list's bookmarked and recent routes, in Puget Sound (region 1).
+/// The search list's routes, in Puget Sound (region 1).
 @MainActor
 @Suite(.serialized)
 final class SearchInteractorRoutesTests: OBATestCase {
@@ -61,6 +61,17 @@ final class SearchInteractorRoutesTests: OBATestCase {
         interactor.sections.map { section in
             "\(section.id.rawValue): \(section.content.map { $0.title ?? "" }.joined(separator: ", "))"
         }
+    }
+
+    /// Caches `routes` as a region sync does: as the routes of a stop.
+    private func cache(_ routes: [Route], region: Int = 1) throws {
+        let stop = Stop(id: "\(region)_stop", name: "Stop", code: "", location: CLLocation(latitude: 47.6, longitude: -122.3), regionIdentifier: region)
+        stop.routes = routes
+        try #require(application.stopCacheRepository).saveStops([stop], regionId: region)
+    }
+
+    private func waitForRegionRoutes() async {
+        await poll(until: { self.interactor.sections.contains { $0.id == .regionRoutes } }, "The region's routes never came")
     }
 
     private func addRecentPlace() {
@@ -172,6 +183,61 @@ final class SearchInteractorRoutesTests: OBATestCase {
 
         interactor.searchModeObjects(text: "bainbridge", scope: .routes)
         #expect(listed.dropFirst() == ["recentRoutes: Seattle - Bainbridge Island"])
+    }
+
+    // MARK: - The region's other routes
+
+    /// The cache holds the bookmarked and the recent route too, and Tampa's 4.
+    @Test func `Typing also finds the region's other routes, each route once`() async throws {
+        bookmark(try route("1_44", "44"))
+        store.addRecentRoute(try route("1_40", "40"))
+        try cache([
+            try route("1_44", "44"), try route("1_40", "40"), try route("1_45", "45"), try route("1_4", "4"),
+            try route("1_14", "14"), try route("1_8", "8", longName: "Ballard - 45th St")
+        ])
+        try cache([try route("0_4", "4", region: 0)], region: 0)
+
+        interactor.searchModeObjects(text: "4", scope: .routes)
+        await waitForRegionRoutes()
+        #expect(listed.dropFirst() == ["bookmarkedRoutes: 44", "recentRoutes: 40", "regionRoutes: 4, 45, 8"])
+
+        // Loaded by now, so the next key shows them at once.
+        interactor.searchModeObjects(text: "45", scope: .routes)
+        #expect(listed.dropFirst() == ["regionRoutes: 45, 8"])
+
+        for scope in [SearchScope.stops, .places] {
+            interactor.searchModeObjects(text: "4", scope: scope)
+            #expect(!interactor.sections.contains { $0.id == .regionRoutes })
+        }
+        interactor.searchModeObjects(text: "", scope: .routes)
+        #expect(listed == ["bookmarkedRoutes: 44", "recentRoutes: 40, Clear Recent Routes"])
+    }
+
+    /// Below them come stops and places, which more routes would push off screen.
+    @Test func `The All page lists five of the region's routes, above the stops, and the Routes scope twenty`() async throws {
+        try cache(try (70..<95).map { try route("1_\($0)", "7\($0)") })
+        let stop = Stop(id: "1_1", name: "7th Ave & Pike St", code: "1", location: CLLocation(latitude: 47.6, longitude: -122.3), regionIdentifier: 1)
+        store.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
+
+        interactor.searchModeObjects(text: "7")
+        await waitForRegionRoutes()
+        #expect(interactor.sections.prefix(3).map(\.id) == [.quickSearch, .regionRoutes, .recentStops])
+        #expect(listed[1] == "regionRoutes: 770, 771, 772, 773, 774")
+
+        interactor.searchModeObjects(text: "7", scope: .routes)
+        #expect(interactor.sections.last?.content.count == 20)
+    }
+
+    @Test func `One of the region's routes asks for that route`() async throws {
+        try cache([try route("1_44", "44", longName: "Ballard - Montlake")])
+        interactor.searchModeObjects(text: "44 ballard", scope: .routes)
+        await waitForRegionRoutes()
+
+        let row = try #require(interactor.sections.last?.content.first)
+        row.action?()
+
+        #expect(delegate.shownRoutes == [RouteDestination(regionID: 1, routeID: "1_44")])
+        #expect(row.subtitle == "Ballard - Montlake")
     }
 
     // MARK: - Rows
