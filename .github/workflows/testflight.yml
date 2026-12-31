@@ -70,35 +70,54 @@ jobs:
           esac
         fi
 
-        # 2. Build exactly the commit at the head of main now, and pin the
-        # deploy job's checkout to it, so the archive is the commit the tests
-        # below passed on even if a merge lands mid-deploy.
-        sha=$(gh api "repos/$REPO/commits/main" --jq .sha)
-        echo "main is at $sha"
+        # 2. Ship the newest push to main that OBAKitTests passed on, and pin the
+        # deploy job's checkout to it. Usually that is the head of main. When
+        # the head's tests failed, or are still queued at 1 AM, the build falls
+        # back to the last good commit instead of skipping the night.
+        # `event=push` keeps pull request runs out, whatever their branch name.
+        sha=$(gh api "repos/$REPO/actions/workflows/tests.yml/runs?branch=main&event=push&status=success&per_page=1" \
+          --jq '.workflow_runs[0].head_sha // empty')
+        [[ -n "$sha" ]] || skip "OBAKitTests has not passed on any push to main."
 
-        # 3. Only ship a commit OBAKitTests passed on, from its push to main.
-        # A run still in progress counts as not passed: tomorrow night picks
-        # it up.
-        tests=$(gh api "repos/$REPO/actions/workflows/tests.yml/runs?head_sha=$sha&event=push&per_page=1" \
-          --jq '.workflow_runs[0] | "\(.status)/\(.conclusion)"')
-        [[ "$tests" == "completed/success" ]] \
-          || skip "OBAKitTests on $sha is '${tests:-not found}', not completed/success."
+        # Only ship a commit that is still in main's history.
+        position=$(gh api "repos/$REPO/compare/$sha...main" --jq .status)
+        case "$position" in
+          identical) echo "Newest passing commit is the head of main: $sha" ;;
+          ahead) echo "::notice::The head of main has not passed OBAKitTests; using $sha, the newest commit that has." ;;
+          *) skip "$sha passed OBAKitTests but is no longer in main's history." ;;
+        esac
 
-        # 4. Skip a night with nothing new: it would only re-notify external
-        # testers about an identical build. The last deploy is the newest run
-        # of this workflow whose `deploy` job succeeded (runs the gate turned
-        # away succeed too, so the run's own conclusion is not enough).
+        # 3. Find the last commit deployed: the newest run of this workflow
+        # whose deploy job succeeded (runs the gate turned away succeed too, so
+        # the run's own conclusion is not enough). The deploy job's name carries
+        # the commit it shipped, which can be older than the run's head_sha.
+        # Runs from before the name did that shipped the head, so use head_sha.
         previous_sha=""
         for run in $(gh api "repos/$REPO/actions/workflows/testflight.yml/runs?status=success&per_page=100" \
                        --jq '.workflow_runs[] | "\(.id):\(.head_sha)"'); do
-          if [[ $(gh api "repos/$REPO/actions/runs/${run%%:*}/jobs" \
-                    --jq '[.jobs[] | select(.name == "deploy" and .conclusion == "success")] | length') -gt 0 ]]; then
-            previous_sha=${run#*:}
+          name=$(gh api "repos/$REPO/actions/runs/${run%%:*}/jobs" \
+            --jq '[.jobs[] | select((.name | startswith("deploy")) and .conclusion == "success") | .name][0] // empty')
+          if [[ -n "$name" ]]; then
+            if [[ "$name" =~ ^deploy\ ([0-9a-f]{40})$ ]]; then
+              previous_sha=${BASH_REMATCH[1]}
+            else
+              previous_sha=${run#*:}
+            fi
             break
           fi
         done
         echo "Last deployed: ${previous_sha:-unknown}"
-        [[ "$sha" != "$previous_sha" ]] || skip "$sha is already on TestFlight."
+
+        # 4. Skip a night with nothing new: it would only re-notify external
+        # testers about an identical build. Never go backwards either: a build
+        # of an older commit would get a newer build number and replace it.
+        if [[ -n "$previous_sha" ]]; then
+          progress=$(gh api "repos/$REPO/compare/$previous_sha...$sha" --jq .status)
+          case "$progress" in
+            identical) skip "$sha is already on TestFlight." ;;
+            behind) skip "TestFlight already has $previous_sha, which is newer than $sha." ;;
+          esac
+        fi
 
         {
           echo "deploy=true"
@@ -107,6 +126,8 @@ jobs:
         } >> "$GITHUB_OUTPUT"
 
   deploy:
+    # The gate reads the shipped commit back out of this name; keep the format.
+    name: deploy ${{ needs.gate.outputs.sha }}
     needs: gate
     if: ${{ needs.gate.outputs.deploy == 'true' }}
     runs-on: xcode-27
@@ -116,9 +137,10 @@ jobs:
     # SECURITY — this job holds the signing certificate and the App Store
     # Connect API key. It is safe because neither trigger can carry fork code:
     # `schedule` and `workflow_dispatch` both run this repository's own
-    # workflow, and `ref:` is a SHA the gate read from the head of this
-    # repository's main. Never take the ref from anything a pull request can
-    # set (a `workflow_run` head SHA, a `pull_request` ref, a dispatch input).
+    # workflow, and `ref:` is a SHA the gate took from a push to this
+    # repository's main and checked is still in main's history. Never take the ref
+    # from anything a pull request can set (a `workflow_run` head SHA, a
+    # `pull_request` ref, a dispatch input).
     #
     # Full history, so the Fastfile can list every change since the last
     # TestFlight build in "What to Test".

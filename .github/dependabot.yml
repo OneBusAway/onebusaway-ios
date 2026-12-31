@@ -5,3 +5,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+
+  # fastlane, which uploads the TestFlight builds. A stale pin kept a fixed
+  # altool bug in place and stopped builds reaching testers for weeks (#1772).
+  - package-ecosystem: bundler
+    directory: /
+    schedule:
+      interval: weekly
