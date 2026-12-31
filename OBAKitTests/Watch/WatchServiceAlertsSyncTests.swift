@@ -1059,4 +1059,53 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(distinctBody.title == "Detour")
         #expect(distinctBody.body == "Detour via 3rd Ave")
     }
+
+    @Test func `HTML-only header falls back to body or default service alert title`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let window = (start: now.addingTimeInterval(-600), end: now.addingTimeInterval(600))
+        let bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+
+        let headerOnlyWithBody = try makeAgencyAlert(
+            id: "html-header-with-body",
+            routeIDs: ["1_40"],
+            severity: .warning,
+            title: "<br>",
+            body: "<p>Shuttle buses running</p>",
+            periods: [window]
+        )
+        let summaryWithBody = try #require(WatchServiceAlert(agencyAlert: headerOnlyWithBody, matching: [bookmark], now: now))
+        #expect(summaryWithBody.title == "Shuttle buses running")
+        #expect(summaryWithBody.body == nil)
+
+        let headerOnlyWithoutBody = try makeAgencyAlert(
+            id: "html-header-no-body",
+            routeIDs: ["1_40"],
+            severity: .info,
+            title: "  <br/> &nbsp; ",
+            body: "<!-- empty -->",
+            periods: [window]
+        )
+        let summaryFallback = try #require(WatchServiceAlert(agencyAlert: headerOnlyWithoutBody, matching: [bookmark], now: now))
+        #expect(summaryFallback.title == Strings.serviceAlert)
+        #expect(summaryFallback.body == nil)
+
+        let nowSec = Int64(now.timeIntervalSince1970)
+        let serviceJSON: [String: Any] = [
+            "id": "service-html-header",
+            "creationTime": nowSec * 1_000,
+            "activeWindows": [["from": (nowSec - 600) * 1_000, "to": (nowSec + 600) * 1_000]],
+            "publicationWindows": [],
+            "allAffects": [["agencyId": "1", "stopId": "1_100"]],
+            "consequences": [],
+            "reason": "CONSTRUCTION",
+            "severity": "WARNING",
+            "summary": ["lang": "en", "value": "<br>&nbsp;"],
+            "description": ["lang": "en", "value": "Detour on 3rd Ave"]
+        ]
+        let serviceData = try JSONSerialization.data(withJSONObject: serviceJSON)
+        let serviceAlert = try JSONDecoder.RESTDecoder().decode(ServiceAlert.self, from: serviceData)
+        let serviceSummary = try #require(WatchServiceAlert(serviceAlert: serviceAlert, now: now))
+        #expect(serviceSummary.title == "Detour on 3rd Ave")
+        #expect(serviceSummary.body == nil)
+    }
 }
