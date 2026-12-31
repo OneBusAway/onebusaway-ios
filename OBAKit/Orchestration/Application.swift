@@ -391,6 +391,8 @@ public class Application: CoreApplication, PushServiceDelegate {
     var pendingRouteDestination: RouteDestination?
     /// The route `openRoute(_:)` is loading and showing. Internal so tests can await it.
     var routeOpening: Task<Void, Never>?
+    /// The route `routeOpening` opens.
+    var openingRouteDestination: RouteDestination?
     #if DEBUG
     /// App Store screenshot hooks, read from the launch environment and claimed
     /// once the map or region is ready. See `Application+ScreenshotSupport.swift`.

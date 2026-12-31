@@ -69,6 +69,13 @@ extension Application {
         pendingRouteDestination = destination
     }
 
+    /// Stops `destination` from opening, whether it is still loading or held, for a
+    /// rider who has left the list they picked it from. A newer request stays.
+    func cancelOpeningRoute(_ destination: RouteDestination) {
+        if pendingRouteDestination == destination { pendingRouteDestination = nil }
+        if openingRouteDestination == destination { routeOpening?.cancel() }
+    }
+
     /// Opens the held route once the root UI, a region and its API service
     /// exist. One from another region is dropped, and the rider told why, as
     /// `queueOrOpenRoute(_:isUIReady:)` does; the UI exists by then to show it.
@@ -106,6 +113,7 @@ extension Application {
     /// agency's route list does. Any older route still loading was stopped by
     /// `queueOrOpenRoute(_:isUIReady:)`.
     func openRoute(_ destination: RouteDestination) {
+        openingRouteDestination = destination
         routeOpening = Task { [weak self] in
             guard let self, let route = await self.resolveRoute(destination) else { return }
             // The rider may have switched regions, or opened another route, meanwhile.

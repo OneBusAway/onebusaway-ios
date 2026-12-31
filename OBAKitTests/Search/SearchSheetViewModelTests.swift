@@ -180,6 +180,26 @@ final class SearchSheetViewModelTests: OBATestCase {
         #expect(coordinator.currentRoute == .search)
     }
 
+    /// `Application` holds the route here; one still loading stops the same way.
+    @Test(arguments: ["close", "stop", "search"]) @MainActor
+    func `Moving on from a picked route stops it from opening`(action: String) async throws {
+        let (viewModel, application, coordinator, _) = makeViewModel(dataLoader: MockDataLoader(testName: name))
+        coordinator.push(.search)
+        let picked = RouteDestination(regionID: 1, routeID: "1_44")
+        viewModel.searchInteractor(viewModel.searchInteractor, showRoute: picked)
+        try #require(application.pendingRouteDestination == picked)
+
+        switch action {
+        case "close": viewModel.close()
+        case "stop": viewModel.searchInteractor(viewModel.searchInteractor, showStop: try #require(try Fixtures.loadSomeStops().first))
+        default: viewModel.performSearch(request: SearchRequest(query: "8", type: .route))
+        }
+
+        #expect(application.pendingRouteDestination == nil)
+        viewModel.searchTask?.cancel()
+        await viewModel.pendingPresentation?.value
+    }
+
     /// A search that matches nothing raises a message, which the view turns into the
     /// same alert the UIKit path shows.
     @Test @MainActor

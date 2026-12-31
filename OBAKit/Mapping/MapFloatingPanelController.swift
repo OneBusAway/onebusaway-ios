@@ -56,6 +56,9 @@ class MapFloatingPanelController: VisualEffectViewController,
     /// The in-flight search; held for cancellation and so tests can await it.
     private(set) var searchTask: Task<Void, Never>?
 
+    /// The route the rider last picked from the search list.
+    private var requestedRoute: RouteDestination?
+
     // Search
     private var searchListViewController: UIHostingController<SearchListView>!
     var searchBarText: String = ""
@@ -291,6 +294,7 @@ class MapFloatingPanelController: VisualEffectViewController,
         searchBar.resignFirstResponder()
         mapPanelDelegate?.mapPanelController(self, moveTo: .half, animated: true)
 
+        cancelRouteRequest()
         searchTask?.cancel()
         searchTask = Task { [weak application = self.application] in
             guard let application else { return }
@@ -302,18 +306,28 @@ class MapFloatingPanelController: VisualEffectViewController,
         // Save to recent map items
         application.userDataStore.addRecentMapItem(mapItem)
 
+        cancelRouteRequest()
         mapPanelDelegate?.mapPanelController(self, didSelectMapItem: mapItem)
         exitSearchMode()
     }
 
     func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop) {
+        cancelRouteRequest()
         mapPanelDelegate?.mapPanelController(self, didSelectStop: stop.id)
     }
 
     /// The map leaves search once the route has loaded.
     func searchInteractor(_ searchInteractor: SearchInteractor, showRoute destination: RouteDestination) {
         searchTask?.cancel()
+        requestedRoute = destination
         application.queueOrOpenRoute(destination)
+    }
+
+    /// The app loads a picked route, so it would still open after the rider moved on.
+    /// Not part of `exitSearchMode()`, which the map calls to show the loaded route.
+    private func cancelRouteRequest() {
+        if let requestedRoute { application.cancelOpeningRoute(requestedRoute) }
+        requestedRoute = nil
     }
 
     func searchInteractorClearRecentSearches(_ searchInteractor: SearchInteractor) {
@@ -354,6 +368,7 @@ class MapFloatingPanelController: VisualEffectViewController,
     }
 
     public func searchBarCancelButtonClicked(_ searchBar: UISearchBar) {
+        cancelRouteRequest()
         exitSearchMode()
     }
 
