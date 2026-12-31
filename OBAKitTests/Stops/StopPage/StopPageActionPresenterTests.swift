@@ -545,6 +545,29 @@ final class StopPageActionPresenterTests: OBATestCase {
         #expect(!secondHasAlarm)
     }
 
+    /// The spinner lets touches through, so a rider can leave the stop page while the
+    /// alarm is being created. The server has the alarm by then, so it must still be
+    /// stored: otherwise it fires and the rider has no way to cancel it.
+    @Test func `An alarm created after the stop page has gone is still stored`() throws {
+        let host = makeHost()
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        application.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        let presenter = StopPageActionPresenter(application: application, presentingController: { host })
+        defer { LoadingOverlayPresenter.dismiss() }
+
+        let time = Int(Date().timeIntervalSinceReferenceDate) + 30 * 60
+        let departure = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: time, scheduledDeparture: time, tripID: "trip_first")
+        let builder = AlarmBuilder(arrivalDeparture: departure, application: application, delegate: nil)
+        let alarm = try JSONDecoder().decode(Alarm.self, from: Fixtures.loadData(file: "create_alarm.json"))
+        try #require(presenter.alarmFlow == nil)
+
+        presenter.alarmBuilder(builder, alarmCreated: alarm)
+
+        let stored = application.userDataStore.alarms.contains { $0.url == alarm.url }
+        #expect(stored)
+    }
+
     /// The card sits in one window, so on an iPad with two the rider can still ask for another
     /// departure's picker in the other. That used to replace the open card's builder, and the
     /// card's Add Alarm then did nothing.
