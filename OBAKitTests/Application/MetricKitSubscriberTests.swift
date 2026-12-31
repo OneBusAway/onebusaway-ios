@@ -75,6 +75,17 @@ private nonisolated struct StubDiagnosticPayload: MetricKitDiagnosticPayloadInpu
     var cpuExceptionCount: Int = 0
 }
 
+private nonisolated final class StubDiagnosticsBundle: Bundle, @unchecked Sendable {
+    var stubBundleIdentifier: Any?
+
+    override func object(forInfoDictionaryKey key: String) -> Any? {
+        if key == "CFBundleIdentifier" {
+            return stubBundleIdentifier
+        }
+        return super.object(forInfoDictionaryKey: key)
+    }
+}
+
 @MainActor
 @Suite(.serialized)
 final class MetricKitSubscriberTests: OBATestCase {
@@ -392,5 +403,23 @@ final class MetricKitSubscriberTests: OBATestCase {
             size: CGSize(width: 402, height: 874)
         )
         #expect(render.width > 0 && render.height > 0)
+    }
+
+    @Test func `defaultDirectoryURL uses CFBundleIdentifier and falls back when missing or blank`() throws {
+        let bundleDir = temporaryDirectory.appendingPathComponent("bundle-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundleDir, withIntermediateDirectories: true)
+        let bundle = try #require(StubDiagnosticsBundle(path: bundleDir.path))
+
+        bundle.stubBundleIdentifier = "  org.example.transit  "
+        let namedURL = MetricKitDiagnosticsStore.defaultDirectoryURL(bundle: bundle)
+        #expect(namedURL.lastPathComponent == "Diagnostics")
+        #expect(namedURL.deletingLastPathComponent().lastPathComponent == "org.example.transit")
+
+        for missingValue: Any? in [nil, "", "   \n", 42] {
+            bundle.stubBundleIdentifier = missingValue
+            let fallbackURL = MetricKitDiagnosticsStore.defaultDirectoryURL(bundle: bundle)
+            #expect(fallbackURL.lastPathComponent == "Diagnostics")
+            #expect(fallbackURL.deletingLastPathComponent().lastPathComponent == "org.opentransit.diagnostics")
+        }
     }
 }

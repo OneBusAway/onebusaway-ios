@@ -62,7 +62,7 @@ extension RESTAPIService {
                     alertsByAgency[agencyID] = alerts
                 case .failed(let agencyID, let cachedAlerts):
                     failedAgencyIDs.insert(agencyID)
-                    if let cachedAlerts {
+                    if cachedAlerts != nil {
                         inMemoryCachedAgencyIDs.insert(agencyID)
                     }
                     alertsByAgency[agencyID] = cachedAlerts ?? []
