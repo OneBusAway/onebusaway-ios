@@ -108,6 +108,8 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         // fetch has landed — so without this the group-sort fallback could
         // persist until the next refresh.
         application.locationService.addDelegate(self)
+        // The store holds its delegates weakly, so nothing needs removing.
+        application.alertsStore.addDelegate(self)
 
         // Rebuild sections when bookmarks or groups change (e.g. Pin/Unpin,
         // edit, or mutations from another surface). Scoped to this
@@ -308,7 +310,8 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
             hasLoadedArrivalData: dataLoader.hasFetchedData(forStopID: bookmark.stopID),
             savedArrivalsDate: dataLoader.savedArrivalsDate(forStopID: bookmark.stopID),
             scheduledDepartures: TripBookmarkKey(bookmark: bookmark).map { dataLoader.scheduledDepartures(for: $0, destinationStopID: bookmark.hasDestination ? bookmark.destinationStopID : nil) } ?? [],
-            destinationLookup: destinationLookup(for: bookmark)
+            destinationLookup: destinationLookup(for: bookmark),
+            serviceAlerts: application.alertsStore.alertIndex.alerts(for: bookmark)
         )
     }
 
@@ -372,14 +375,32 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     /// rebuild in the same turn as the last update would clear the trip
     /// bookmarks' highlights before the cards could flash them.
     private func refreshStopBookmarkRows() {
+        refreshRows { $0 }
+    }
+
+    /// Rebuilds the stop bookmarks' rows, and passes each trip bookmark's row
+    /// through `tripRow`.
+    private func refreshRows(tripRow: (BookmarkRowViewModel) -> BookmarkRowViewModel) {
         let refreshed = sections.map { section in
             BookmarkListSection(id: section.id, title: section.title, rows: section.rows.map { row in
-                row.isTripBookmark ? row : BookmarkRowViewModel(stopBookmark: row.bookmark, loader: dataLoader, application: application)
+                row.isTripBookmark ? tripRow(row) : BookmarkRowViewModel(stopBookmark: row.bookmark, loader: dataLoader, application: application)
             })
         }
         if refreshed != sections {
             sections = refreshed
         }
+    }
+}
+
+// MARK: - AgencyAlertsDelegate
+
+extension BookmarksViewModel: AgencyAlertsDelegate {
+    /// The store's alerts changed: each row looks its alerts up again, and
+    /// nothing else about a trip bookmark's row is rebuilt, which would clear
+    /// the departures it is about to flash.
+    func agencyAlertsUpdated() {
+        let index = application.alertsStore.alertIndex
+        refreshRows { $0.replacingServiceAlerts(index.alerts(for: $0.bookmark)) }
     }
 }
 

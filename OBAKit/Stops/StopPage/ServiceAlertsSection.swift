@@ -113,7 +113,13 @@ struct ServiceAlertsSection: View {
     }
 
     private var headerTitle: String {
-        CountPlural.format(OBALoc("stop_page.service_alerts.summary_fmt", value: "%d service alerts", comment: "Collapsed summary row for the service alerts section. %d is the number of alerts. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback."), count: alerts.count)
+        Self.summaryTitle(count: alerts.count)
+    }
+
+    /// "3 service alerts": this card's header, and a saved stop's or trip
+    /// bookmark's alert line when it has more than one.
+    static func summaryTitle(count: Int) -> String {
+        CountPlural.format(OBALoc("stop_page.service_alerts.summary_fmt", value: "%d service alerts", comment: "Collapsed summary row for the service alerts section. %d is the number of alerts. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback."), count: count)
     }
 
     private func alertRow(_ alert: ServiceAlert) -> some View {

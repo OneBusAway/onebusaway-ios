@@ -73,6 +73,8 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
         )
 
         refreshSelection()
+        // The store holds its delegates weakly, so nothing needs removing.
+        application.alertsStore.addDelegate(self)
 
         // `.bookmarksDidChange` may be posted off the main actor, so hop rather
         // than assume isolation. This mirrors the pattern in `MapStopsObserver`.
@@ -205,7 +207,8 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
                 hasLoadedArrivalData: loader.hasFetchedData(forStopID: bookmark.stopID),
                 savedArrivalsDate: loader.savedArrivalsDate(forStopID: bookmark.stopID),
                 scheduledDepartures: TripBookmarkKey(bookmark: bookmark).map { loader.scheduledDepartures(for: $0, destinationStopID: bookmark.hasDestination ? bookmark.destinationStopID : nil) } ?? [],
-                destinationLookup: destinationLookup(for: bookmark)
+                destinationLookup: destinationLookup(for: bookmark),
+                serviceAlerts: application.alertsStore.alertIndex.alerts(for: bookmark)
             )
         }
         guard rebuilt != rows else { return }
@@ -281,5 +284,14 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
         }
         guard dataLoader.lastBatchHadError, let lastStaleAfter else { return }
         lastFetchDate = currentDate().addingTimeInterval(Self.failedBatchRetryDelay - lastStaleAfter)
+    }
+}
+
+// MARK: - AgencyAlertsDelegate
+
+extension HomeBookmarksSectionModel: AgencyAlertsDelegate {
+    /// The store's alerts changed, so each card looks its alerts up again.
+    func agencyAlertsUpdated() {
+        rebuildRows()
     }
 }

@@ -34,6 +34,9 @@ struct BookmarksNavigationHandler {
     let refresh: () async -> Void
     /// Lazily builds the row long-press stop-page preview.
     let makeStopPreview: (StopID) -> AnyView
+    /// Opens a service alert from a row's alert line, context menu or
+    /// VoiceOver actions.
+    var showAlert: (AgencyAlert) -> Void = { _ in }
 }
 
 /// Thin hosting wrapper for `BookmarksListView`, mirroring `StopPageRootView`:
@@ -163,9 +166,9 @@ struct BookmarksListView: View {
     private func bookmarkRow(_ row: BookmarkRowViewModel) -> some View {
         Group {
             if row.isTripBookmark {
-                BookmarkCardView(row: row)
+                BookmarkCardView(row: row, onSelectAlert: navigation.showAlert)
             } else {
-                StopBookmarkRow(row: row)
+                StopBookmarkRow(row: row, onSelectAlert: navigation.showAlert)
             }
         }
         .contentShape(Rectangle())
@@ -194,6 +197,12 @@ struct BookmarksListView: View {
 
     @ViewBuilder
     private func contextMenuItems(for row: BookmarkRowViewModel) -> some View {
+        if !row.serviceAlerts.isEmpty {
+            Section {
+                ServiceAlertMenuItems(alerts: row.serviceAlerts, onSelect: navigation.showAlert)
+            }
+        }
+
         // Track is gated on isTripBookmark and loaded arrival data in addition
         // to the system setting — the legacy menu offered it on stop bookmarks
         // and still-loading rows too, where starting an activity always failed

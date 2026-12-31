@@ -146,6 +146,8 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         var regionalAgencyLastSuccessAt: [String: Date] = [:]
         /// Monotonic counter incremented whenever `alerts` changes.
         var alertsRevision: UInt64 = 0
+        /// `alertIndex`'s last result, rebuilt once `alertsRevision` moves past it.
+        var alertIndex: AgencyAlertIndex?
         #if DEBUG
         var onUpdateFinishedForTesting: (@Sendable (Int) -> Void)?
         var onRecentHighSeverityAlertsEvaluatedForTesting: (@Sendable () -> Void)?
@@ -385,12 +387,19 @@ public final class AgencyAlertsStore: NSObject, Sendable {
 
     // MARK: - Data Storage
 
+    /// Newest first. Alerts that start together go by ID, so each read, and
+    /// each row marked from `alertIndex`, lists them in the same order.
     public var agencyAlerts: [AgencyAlert] {
         let now = Date()
         let snapshot = state.withLock { $0.alerts.allObjects }
-        return snapshot
-            .map { (alert: $0, sortDate: $0.sortStartDate(asOf: now) ?? .distantPast) }
-            .sorted { $0.sortDate > $1.sortDate }
+        let dated: [(alert: AgencyAlert, sortDate: Date)] = snapshot.map { alert in
+            (alert: alert, sortDate: alert.sortStartDate(asOf: now) ?? .distantPast)
+        }
+        return dated
+            .sorted { lhs, rhs in
+                if lhs.sortDate != rhs.sortDate { return lhs.sortDate > rhs.sortDate }
+                return lhs.alert.id < rhs.alert.id
+            }
             .map(\.alert)
     }
 
@@ -399,6 +408,25 @@ public final class AgencyAlertsStore: NSObject, Sendable {
     /// this revision to detect mutations immediately.
     public var alertsRevision: UInt64 {
         state.withLock { $0.alertsRevision }
+    }
+
+    /// `agencyAlerts` filed under the routes and stops they name, for lists that
+    /// mark each row with its alerts. Built again only after the alerts change,
+    /// so a list's refresh costs a lookup per row.
+    public var alertIndex: AgencyAlertIndex {
+        // The revision is read before the alerts: an index built from alerts
+        // newer than its revision is only rebuilt, never kept past a change.
+        let (revision, cached) = state.withLock { ($0.alertsRevision, $0.alertIndex) }
+        if let cached, cached.revision == revision {
+            return cached
+        }
+        let index = AgencyAlertIndex(alerts: agencyAlerts, revision: revision)
+        state.withLock { state in
+            if state.alertsRevision == revision {
+                state.alertIndex = index
+            }
+        }
+        return index
     }
 
     @MainActor
