@@ -37,16 +37,6 @@ targets:
         WKCompanionAppBundleIdentifier: org.onebusaway.iphone
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
-          NSExceptionDomains: {
-            "onebusaway.co": {
-                NSIncludesSubdomains: true,
-                NSExceptionAllowsInsecureHTTPLoads: true
-            },
-            "sidecar.onebusaway.org": {
-                NSIncludesSubdomains: true,
-                NSExceptionAllowsInsecureHTTPLoads: true
-            }
-          }
         OBAKitConfig:
           AppGroup: group.org.onebusaway.iphone
           BundledRegionsFileName: regions.json
