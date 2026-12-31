@@ -103,7 +103,7 @@
 "common.empty_alert_set.title" = "알림 없음";
 
 /* Body for the bookmark empty set indicator. */
-"common.empty_bookmark_set.body" = "정류장이나 운행을 즐겨찾기에 추가하면 여기에서 쉽게 확인할 수 있습니다.";
+"common.empty_bookmark_set.body" = "정류장, 노선 또는 운행을 즐겨찾기에 추가하면 여기에서 쉽게 확인할 수 있습니다.";
 
 /* Body for the bookmark empty set indicator when the user has a pending migration from the old version of the app. */
 "common.empty_bookmark_set.body_with_pending_migration" = "더 보기 탭 > 설정 > 데이터 마이그레이션으로 이동하면 즐겨찾기가 여기에 표시됩니다.";
@@ -796,6 +796,9 @@
 
 /* One-line toast text: the server is getting too many requests. The substituted value is the app name. */
 "error_report.summary.rate_limited_fmt" = "%@ 서버가 혼잡합니다.";
+
+/* One-line toast text: the rider opened a route that the transit agency has removed or renumbered. */
+"error_report.summary.route_not_found" = "운영 기관에서 더 이상 이 노선을 제공하지 않습니다.";
 
 /* One-line toast text: the regional server returned an internal error. The substituted value is the region name, e.g. 'Puget Sound'. */
 "error_report.summary.server_error_fmt" = "%@ 서버에 문제가 발생했습니다.";

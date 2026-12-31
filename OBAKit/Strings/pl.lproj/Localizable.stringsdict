@@ -132,11 +132,11 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>jeszcze %d</string>
 			<key>few</key>
 			<string>jeszcze %d</string>
 			<key>many</key>
+			<string>jeszcze %d</string>
+			<key>one</key>
 			<string>jeszcze %d</string>
 			<key>other</key>
 			<string>jeszcze %d</string>
@@ -152,12 +152,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>Jeszcze %d usługa tutaj</string>
 			<key>few</key>
 			<string>Jeszcze %d usługi tutaj</string>
 			<key>many</key>
 			<string>Jeszcze %d usług tutaj</string>
+			<key>one</key>
+			<string>Jeszcze %d usługa tutaj</string>
 			<key>other</key>
 			<string>Jeszcze %d usługi tutaj</string>
 		</dict>
@@ -172,12 +172,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>%d strefa</string>
 			<key>few</key>
 			<string>%d strefy</string>
 			<key>many</key>
 			<string>%d stref</string>
+			<key>one</key>
+			<string>%d strefa</string>
 			<key>other</key>
 			<string>%d strefy</string>
 		</dict>
@@ -192,12 +192,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>%d usługa tutaj</string>
 			<key>few</key>
 			<string>%d usługi tutaj</string>
 			<key>many</key>
 			<string>%d usług tutaj</string>
+			<key>one</key>
+			<string>%d usługa tutaj</string>
 			<key>other</key>
 			<string>%d usługi tutaj</string>
 		</dict>
@@ -212,12 +212,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>%d usługa w pobliżu</string>
 			<key>few</key>
 			<string>%d usługi w pobliżu</string>
 			<key>many</key>
 			<string>%d usług w pobliżu</string>
+			<key>one</key>
+			<string>%d usługa w pobliżu</string>
 			<key>other</key>
 			<string>%d usługi w pobliżu</string>
 		</dict>
@@ -232,12 +232,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>Jeszcze %d usługa obsługuje obie lokalizacje</string>
 			<key>few</key>
 			<string>Jeszcze %d usługi obsługują obie lokalizacje</string>
 			<key>many</key>
 			<string>Jeszcze %d usług obsługuje obie lokalizacje</string>
+			<key>one</key>
+			<string>Jeszcze %d usługa obsługuje obie lokalizacje</string>
 			<key>other</key>
 			<string>Jeszcze %d usługi obsługuje obie lokalizacje</string>
 		</dict>
@@ -312,12 +312,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>Wybierz przystanek — 1 przystanek w pobliżu</string>
 			<key>few</key>
 			<string>Wybierz przystanek — %d przystanki w pobliżu</string>
 			<key>many</key>
 			<string>Wybierz przystanek — %d przystanków w pobliżu</string>
+			<key>one</key>
+			<string>Wybierz przystanek — 1 przystanek w pobliżu</string>
 			<key>other</key>
 			<string>Wybierz przystanek — %d przystanków w pobliżu</string>
 		</dict>
@@ -442,12 +442,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>%d wcześniejszy</string>
 			<key>few</key>
 			<string>%d wcześniejsze</string>
 			<key>many</key>
 			<string>%d wcześniejszych</string>
+			<key>one</key>
+			<string>%d wcześniejszy</string>
 			<key>other</key>
 			<string>%d wcześniejszego</string>
 		</dict>
@@ -570,6 +570,46 @@
 			<string>1 alert funkcjonowania komunikacji</string>
 			<key>other</key>
 			<string>%d alertu funkcjonowania komunikacji</string>
+		</dict>
+	</dict>
+	<key>trip.transfer.comfortable_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>Przesiadka za %d minuty</string>
+			<key>many</key>
+			<string>Przesiadka za %d minut</string>
+			<key>one</key>
+			<string>Przesiadka za %d minutę</string>
+			<key>other</key>
+			<string>Przesiadka za %d minuty</string>
+		</dict>
+	</dict>
+	<key>trip.transfer.tight_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>Krótka przesiadka: %d minuty</string>
+			<key>many</key>
+			<string>Krótka przesiadka: %d minut</string>
+			<key>one</key>
+			<string>Krótka przesiadka: %d minuta</string>
+			<key>other</key>
+			<string>Krótka przesiadka: %d minuty</string>
 		</dict>
 	</dict>
 	<key>trip_page.card.a11y_fmt</key>

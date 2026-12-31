@@ -141,8 +141,8 @@ final class AppSheetViewFactory {
         case .tripPlanner(let request):
             tripPlannerView(request: request)
 
-        case .tripDetails(let tripConvertible, let destinationStopID):
-            tripDetailsView(tripConvertible: tripConvertible, destinationStopID: destinationStopID)
+        case .tripDetails(let tripConvertible, let destinationStopID, let transferContext):
+            tripDetailsView(tripConvertible: tripConvertible, destinationStopID: destinationStopID, transferContext: transferContext)
 
         case .transitAlert(let alertID):
             transitAlertView(alertID: alertID)
@@ -305,9 +305,9 @@ final class AppSheetViewFactory {
                 // suggestions and vehicle search. A departure tapped here opens its trip
                 // on top of this Stop sheet so Back returns to the stop, and goes
                 // back to the trip instead if it's already open further down.
-                presenter.onShowTripInSheet = { [coordinator = self.coordinator] departure in
+                presenter.onShowTripInSheet = { [coordinator = self.coordinator] departure, transferContext in
                     coordinator.open(
-                        .tripDetails(TripConvertible(arrivalDeparture: departure)),
+                        .tripDetails(TripConvertible(arrivalDeparture: departure), transferContext: transferContext),
                         from: .stopDetails(stopID: stopID)
                     )
                 }
@@ -380,8 +380,12 @@ final class AppSheetViewFactory {
     /// way. Back pops the route rather than letting the page dismiss
     /// itself from UIKit: the coordinator's stack is what holds the sheet on
     /// screen, so it is closed there, as `StopDetailsSheetView`'s Close is.
-    func tripDetailsView(tripConvertible: TripConvertible, destinationStopID: StopID? = nil) -> TripPageSheetView {
-        let owner = AppSheetRoute.tripDetails(tripConvertible, destinationStopID: destinationStopID)
+    func tripDetailsView(
+        tripConvertible: TripConvertible,
+        destinationStopID: StopID? = nil,
+        transferContext: TransferContext? = nil
+    ) -> TripPageSheetView {
+        let owner = AppSheetRoute.tripDetails(tripConvertible, destinationStopID: destinationStopID, transferContext: transferContext)
         return TripPageSheetView(
             tripConvertible: tripConvertible,
             destinationStopID: destinationStopID,
@@ -389,7 +393,8 @@ final class AppSheetViewFactory {
                 let viewModel = TripViewModel(
                     application: self.application,
                     tripConvertible: tripConvertible,
-                    destinationStopID: destinationStopID
+                    destinationStopID: destinationStopID,
+                    transferContext: transferContext
                 )
                 viewModel.shouldSkipProgrammaticRefresh = { UIAccessibility.isVoiceOverRunning }
                 return viewModel
@@ -436,7 +441,7 @@ final class AppSheetViewFactory {
             // it, and it keeps that stop when the rider goes back to it.
             onSelectTrip: { [coordinator] adjacent in
                 let alreadyOpen = coordinator.stackedRoutes.last(where: { route in
-                    guard case .tripDetails(let openTrip, _) = route else { return false }
+                    guard case .tripDetails(let openTrip, _, _) = route else { return false }
                     return openTrip.tripID == adjacent.tripID
                 })
                 coordinator.open(

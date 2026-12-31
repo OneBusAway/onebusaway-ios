@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Observation
 import OBAKitCore
 
 /// The home sheet's recent-stops preview.
@@ -15,9 +16,18 @@ import OBAKitCore
 /// Backed entirely by `UserDataStore`, so it costs no network requests. Recents
 /// are already stored most-recently-used first, so there is nothing to sort.
 @MainActor
-final class HomeRecentStopsSectionModel: ObservableObject {
+@Observable
+final class HomeRecentStopsSectionModel {
 
-    @Published private(set) var stops: [Stop] = []
+    private(set) var stops: [Stop] = [] {
+        didSet {
+            if isEmpty != stops.isEmpty { isEmpty = stops.isEmpty }
+        }
+    }
+
+    /// Whether the section has nothing to show; see
+    /// `HomeSheetViewModel.visibleSections`.
+    private(set) var isEmpty = true
 
     private let application: Application
     private let limit: Int
@@ -34,8 +44,7 @@ final class HomeRecentStopsSectionModel: ObservableObject {
     ///
     /// Guarded against a no-op write: `activate()` runs on every sheet
     /// re-appearance and the store usually hasn't changed, so an unconditional
-    /// assignment would fire `objectWillChange` — and through the view model's
-    /// forwarding, a whole home-sheet body evaluation — for nothing.
+    /// assignment would redraw the section for nothing.
     func reload() {
         let reloaded = Array(
             application.userDataStore

@@ -120,6 +120,9 @@ struct BookmarksSheetView: View {
                     StopPagePreview(stopID: stopID, application: application)
                         .frame(width: 320, height: 400)
                 )
+            },
+            showAlert: { alert in
+                coordinator.push(.transitAlert(alertID: alert.id))
             }
         )
     }

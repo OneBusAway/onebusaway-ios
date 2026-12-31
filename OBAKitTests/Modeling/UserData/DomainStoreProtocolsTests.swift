@@ -14,7 +14,7 @@ import Testing
 /// Verifies that `UserDefaultsStore` and `UserDataStore` compose and satisfy all
 /// focused domain repository protocols (`BookmarksStoreProtocol`,
 /// `RecentStopsStoreProtocol`, `ProximityAlertsStoreProtocol`,
-/// `SurveyStateStoreProtocol`, `TabStateStoreProtocol`) and persist mutations made
+/// `SavedRoutesStoreProtocol`, `SurveyStateStoreProtocol`, `TabStateStoreProtocol`) and persist mutations made
 /// through those protocol boundaries.
 @Suite(.serialized)
 final class DomainStoreProtocolsTests: OBATestCase {
@@ -38,6 +38,7 @@ final class DomainStoreProtocolsTests: OBATestCase {
         let bookmarksStore: any BookmarksStoreProtocol = userDataStore
         let recentStopsStore: any RecentStopsStoreProtocol = userDataStore
         let proximityAlertsStore: any ProximityAlertsStoreProtocol = userDataStore
+        let savedRoutesStore: any SavedRoutesStoreProtocol = userDataStore
         let surveyStateStore: any SurveyStateStoreProtocol = userDataStore
         let tabStateStore: any TabStateStoreProtocol = userDataStore
         let stopPreferencesStore: any StopPreferencesStore = store
@@ -45,6 +46,7 @@ final class DomainStoreProtocolsTests: OBATestCase {
         #expect(bookmarksStore === store)
         #expect(recentStopsStore === store)
         #expect(proximityAlertsStore === store)
+        #expect(savedRoutesStore === store)
         #expect(surveyStateStore === store)
         #expect(tabStateStore === store)
         #expect(stopPreferencesStore === store)

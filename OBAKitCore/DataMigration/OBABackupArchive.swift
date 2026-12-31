@@ -57,14 +57,14 @@ public enum OBABackupArchiveError: Error, Equatable, LocalizedError {
 
 /// Strategy used when restoring a backup archive into an existing `UserDataStore`.
 public enum OBABackupRestoreMode: String, Sendable {
-    /// Preserves existing bookmarks/groups and inserts missing entries from the archive.
+    /// Preserves existing bookmarks, groups, and saved routes, and inserts missing entries from the archive.
     case merge
-    /// Replaces bookmarks and groups with the archive's snapshot.
+    /// Replaces bookmarks, groups, and saved routes with the archive's snapshot.
     case replace
 }
 
 /// Portable, versioned export/import archive for user bookmarks, bookmark groups,
-/// and custom regions.
+/// saved routes, and custom regions.
 public struct OBABackupArchive: Codable, Sendable {
     public static let currentSchemaVersion = 1
 
@@ -75,13 +75,18 @@ public struct OBABackupArchive: Codable, Sendable {
     public let bookmarks: [Bookmark]
     public let customRegions: [Region]
 
+    /// `nil` in an archive made before routes could be saved. Optional rather than a
+    /// new `schemaVersion`, which older versions of the app would refuse to import.
+    public let savedRoutes: [SavedRoute]?
+
     public init(
         schemaVersion: Int = Self.currentSchemaVersion,
         exportedAt: Date = Date(),
         appVersion: String? = nil,
         bookmarkGroups: [BookmarkGroup],
         bookmarks: [Bookmark],
-        customRegions: [Region]
+        customRegions: [Region],
+        savedRoutes: [SavedRoute]? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.exportedAt = exportedAt
@@ -89,9 +94,10 @@ public struct OBABackupArchive: Codable, Sendable {
         self.bookmarkGroups = bookmarkGroups
         self.bookmarks = bookmarks
         self.customRegions = customRegions
+        self.savedRoutes = savedRoutes
     }
 
-    /// Exports current user bookmarks, groups, and custom regions into a validated archive.
+    /// Exports current user bookmarks, groups, saved routes, and custom regions into a validated archive.
     public static func export(
         from userDataStore: UserDataStore,
         customRegions: [Region],
@@ -104,7 +110,8 @@ public struct OBABackupArchive: Codable, Sendable {
             appVersion: appVersion,
             bookmarkGroups: userDataStore.bookmarkGroups,
             bookmarks: userDataStore.bookmarks,
-            customRegions: customRegions.filter { $0.isCustom == true }
+            customRegions: customRegions.filter { $0.isCustom == true },
+            savedRoutes: userDataStore.savedRoutes
         )
     }
 
@@ -163,7 +170,7 @@ public struct OBABackupArchive: Codable, Sendable {
         }
     }
 
-    /// Restores bookmarks and groups from the archive into `userDataStore` and returns
+    /// Restores bookmarks, groups, and saved routes from the archive into `userDataStore` and returns
     /// the custom regions decoded from the archive.
     @discardableResult
     public func restore(
@@ -194,6 +201,23 @@ public struct OBABackupArchive: Codable, Sendable {
             userDataStore.add(bookmark, to: targetGroup)
         }
 
+        if let savedRoutes {
+            restore(savedRoutes, into: userDataStore, mode: mode)
+        }
+
         return customRegions
+    }
+
+    private func restore(_ archived: [SavedRoute], into userDataStore: UserDataStore, mode: OBABackupRestoreMode) {
+        if mode == .replace {
+            for existing in userDataStore.savedRoutes {
+                userDataStore.delete(savedRoute: existing)
+            }
+        }
+        // What's left was here before the archive, and its copy may be newer.
+        let existingIDs = Set(userDataStore.savedRoutes.map(\.id))
+        for savedRoute in archived where !existingIDs.contains(savedRoute.id) {
+            userDataStore.add(savedRoute: savedRoute)
+        }
     }
 }

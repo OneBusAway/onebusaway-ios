@@ -103,7 +103,7 @@
 "common.empty_alert_set.title" = "Không có cảnh báo";
 
 /* Body for the bookmark empty set indicator. */
-"common.empty_bookmark_set.body" = "Thêm dấu trang cho một điểm dừng hoặc chuyến đi để truy cập dễ dàng tại đây.";
+"common.empty_bookmark_set.body" = "Thêm dấu trang cho một điểm dừng, tuyến hoặc chuyến đi để truy cập dễ dàng tại đây.";
 
 /* Body for the bookmark empty set indicator when the user has a pending migration from the old version of the app. */
 "common.empty_bookmark_set.body_with_pending_migration" = "Vào tab Thêm > Cài đặt > Di chuyển dữ liệu để dấu trang của bạn xuất hiện ở đây.";
@@ -796,6 +796,9 @@
 
 /* One-line toast text: the server is getting too many requests. The substituted value is the app name. */
 "error_report.summary.rate_limited_fmt" = "%@ đang quá tải.";
+
+/* One-line toast text: the rider opened a route that the transit agency has removed or renumbered. */
+"error_report.summary.route_not_found" = "Cơ quan vận tải không còn liệt kê tuyến này.";
 
 /* One-line toast text: the regional server returned an internal error. The substituted value is the region name, e.g. 'Puget Sound'. */
 "error_report.summary.server_error_fmt" = "Máy chủ %@ gặp sự cố.";

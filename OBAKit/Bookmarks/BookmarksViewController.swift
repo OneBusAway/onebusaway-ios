@@ -157,6 +157,10 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
                     StopPagePreview(stopID: stopID, application: self.application)
                         .frame(width: 320, height: 400)
                 )
+            },
+            showAlert: { [weak self] alert in
+                guard let self else { return }
+                self.application.viewRouter.navigateTo(alert: alert, from: self)
             }
         )
     }

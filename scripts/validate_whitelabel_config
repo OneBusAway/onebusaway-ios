@@ -393,10 +393,18 @@ module WhitelabelValidator
     errors
   end
 
-  def validate_apps_directory(apps_dir)
-    app_dirs = Dir.glob(File.join(apps_dir, "*")).select do |path|
+  def list_app_dirs(apps_dir)
+    Dir.glob(File.join(apps_dir, "*")).select do |path|
       File.directory?(path) && File.basename(path) != "Shared"
     end.sort
+  end
+
+  def list_app_names(apps_dir)
+    list_app_dirs(apps_dir).map { |path| File.basename(path) }
+  end
+
+  def validate_apps_directory(apps_dir)
+    app_dirs = list_app_dirs(apps_dir)
 
     if app_dirs.empty?
       return { apps: [], errors: ["No white-label app directories found in #{apps_dir}"] }
@@ -656,6 +664,15 @@ module WhitelabelValidator
       File.write(File.join(app_dir, "project.yml"), yml)
       err = validate_app_dir(app_dir)
       check.call("planted missing OBAKitConfig key caught", err.any? { |e| e.include?("PrivacyPolicyURL") }, err.join("; "))
+
+      # 10. list_app_names excludes Shared and non-directories and returns sorted names
+      list_root = File.join(tmp, "list_apps", "Apps")
+      FileUtils.mkdir_p(File.join(list_root, "Shared"))
+      FileUtils.mkdir_p(File.join(list_root, "BetaBus"))
+      FileUtils.mkdir_p(File.join(list_root, "AlphaBus"))
+      File.write(File.join(list_root, "README.md"), "not an app")
+      listed = list_app_names(list_root)
+      check.call("list_app_names excludes Shared and sorts app dirs", listed == %w[AlphaBus BetaBus], listed.inspect)
     end
 
     if failures.any?
@@ -668,13 +685,17 @@ end
 
 options = {
   apps_dir: File.join(File.expand_path("..", __dir__), "Apps"),
+  list_apps: false,
   self_test: false
 }
 
 parser = OptionParser.new do |opts|
-  opts.banner = "Usage: #{$PROGRAM_NAME} [--apps-dir PATH] [--test | --self-test]"
+  opts.banner = "Usage: #{$PROGRAM_NAME} [--apps-dir PATH] [--list-apps] [--test | --self-test]"
   opts.on("--apps-dir PATH", "Path to Apps directory (defaults to repo Apps/)") do |path|
     options[:apps_dir] = path
+  end
+  opts.on("--list-apps", "Print configured app directory names under Apps/ (excluding Shared)") do
+    options[:list_apps] = true
   end
   opts.on("--test", "--self-test", "Run internal validator self-tests") do
     options[:self_test] = true
@@ -697,6 +718,13 @@ end
 
 if options[:self_test]
   WhitelabelValidator.run_self_tests
+  exit 0
+end
+
+if options[:list_apps]
+  apps = WhitelabelValidator.list_app_names(options[:apps_dir])
+  abort "Error: no white-label app directories found in #{options[:apps_dir]}" if apps.empty?
+  puts apps
   exit 0
 end
 

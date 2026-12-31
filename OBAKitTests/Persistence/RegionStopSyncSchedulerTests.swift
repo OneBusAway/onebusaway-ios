@@ -24,7 +24,7 @@ final class RegionStopSyncSchedulerTests {
     }
 
     private func answer(_ ids: StopID...) -> Result<StopsForAgencyResult, any Error> {
-        .success(.stops(ids.map { Stop(id: $0, name: $0, location: CLLocation(latitude: 27.95, longitude: -82.46)) }, etag: nil))
+        .success(.stops(ids.map { Stop(id: $0, name: $0, location: CLLocation(latitude: 27.95, longitude: -82.46)) }, etag: nil, lastModified: nil))
     }
 
     private func cachedIDs(region: Int) throws -> [String] {

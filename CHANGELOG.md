@@ -18,6 +18,10 @@ These model properties changed from `T!` to `T?`. They are `nil` when the server
 
 `Bookmark(name:regionIdentifier:arrivalDeparture:destinationStop:dateCreated:)` is now failable. It returns `nil` when the departure's stop can't be resolved.
 
+`UserDataStore` now includes `SavedRoutesStoreProtocol`. A store of your own needs `savedRoutes`, `add(savedRoute:)` and `delete(savedRoute:)`, and must post `.savedRoutesDidChange` after each change.
+
+`ErrorReport.Cause` has a new case, `routeNotFound`, so an exhaustive `switch` over it needs one more branch.
+
 `LocationService.init()` is gone. It fell back to `UserDefaults.standard` and a new `CLLocationManager`. Use `LocationService(userDefaults:locationManager:)` and pass both.
 
 ### OBAKit source-breaking changes

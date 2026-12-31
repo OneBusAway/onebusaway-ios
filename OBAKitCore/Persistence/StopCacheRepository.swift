@@ -447,17 +447,17 @@ public final class StopCacheRepository: Sendable {
     /// Writes one sync batch to its private snapshot. Each call owns only one
     /// short transaction; the snapshot is invisible until its ID is published
     /// in `RegionStopSyncState`.
-    func stageSyncedStops(_ stops: [Stop], regionId: Int, syncID: String, syncedAt: Date) throws {
+    func stageSyncedStops(_ stops: [Stop], regionId: Int, syncID: String, syncedAt: Date, agencyID: String? = nil) throws {
         try database.dbQueue.write { db in
             var routes = [RouteID: Route]()
             for stop in stops {
                 guard let record = CachedStop(stop: stop, regionId: regionId, lastUpdated: syncedAt) else { continue }
-                try StagedCachedStop(record: record, syncID: syncID).save(db)
+                try StagedCachedStop(record: record, syncID: syncID, agencyId: agencyID).save(db)
                 for route in stop.routes ?? [] { routes[route.id] = route }
             }
             for route in routes.values {
                 guard let record = CachedRoute(route: route, regionId: regionId, lastUpdated: syncedAt) else { continue }
-                try StagedCachedRoute(record: record, syncID: syncID).save(db)
+                try StagedCachedRoute(record: record, syncID: syncID, agencyId: agencyID).save(db)
             }
         }
     }
@@ -480,69 +480,95 @@ public final class StopCacheRepository: Sendable {
 
     /// Copies staged stops and routes from a previous snapshot into the current snapshot
     /// in bounded batches for any stops and routes not already staged in `toSyncID`.
-    func carryOverStagedStops(regionId: Int, fromSyncID: String, toSyncID: String, batchSize: Int = 500) throws {
-        guard fromSyncID != toSyncID else { return }
-        var hasMoreStops = true
-        while hasMoreStops {
-            hasMoreStops = try database.dbQueue.write { db in
-                let rowids = try Int64.fetchAll(
-                    db,
-                    sql: """
-                    SELECT s.rowid FROM cachedStopSync s
-                    WHERE s.syncID = ? AND s.regionId = ?
-                    AND NOT EXISTS (
-                        SELECT 1 FROM cachedStopSync t
-                        WHERE t.syncID = ? AND t.regionId = ? AND t.id = s.id
-                    )
-                    LIMIT ?
-                    """,
-                    arguments: [fromSyncID, regionId, toSyncID, regionId, batchSize]
-                )
-                guard !rowids.isEmpty else { return false }
-                let placeholders = rowids.map { _ in "?" }.joined(separator: ",")
-                try db.execute(
-                    sql: """
-                    INSERT OR IGNORE INTO cachedStopSync (syncID, id, regionId, latitude, longitude, lastUpdated, stopData, name, code)
-                    SELECT ?, id, regionId, latitude, longitude, lastUpdated, stopData, name, code
-                    FROM cachedStopSync
-                    WHERE rowid IN (\(placeholders))
-                    """,
-                    arguments: StatementArguments([toSyncID] + rowids.map { DatabaseValue(value: $0) })
-                )
-                return rowids.count == batchSize
-            }
-        }
+    /// When `agencyIDs` is non-nil, only rows belonging to those agencies are copied
+    /// forward (used for mixed 304/200 syncs so stops deleted by a 200 agency are dropped).
+    /// - Returns: whether any stops were copied forward.
+    @discardableResult
+    func carryOverStagedStops(
+        regionId: Int,
+        fromSyncID: String,
+        toSyncID: String,
+        agencyIDs: Set<String>? = nil,
+        batchSize: Int = 500
+    ) throws -> Bool {
+        guard fromSyncID != toSyncID else { return false }
+        if let agencyIDs, agencyIDs.isEmpty { return false }
+        let sortedAgencyIDs = agencyIDs.map { $0.sorted() }
 
-        var hasMoreRoutes = true
-        while hasMoreRoutes {
-            hasMoreRoutes = try database.dbQueue.write { db in
-                let rowids = try Int64.fetchAll(
-                    db,
-                    sql: """
-                    SELECT r.rowid FROM cachedRouteSync r
-                    WHERE r.syncID = ? AND r.regionId = ?
-                    AND NOT EXISTS (
-                        SELECT 1 FROM cachedRouteSync t
-                        WHERE t.syncID = ? AND t.regionId = ? AND t.id = r.id
-                    )
-                    LIMIT ?
-                    """,
-                    arguments: [fromSyncID, regionId, toSyncID, regionId, batchSize]
-                )
-                guard !rowids.isEmpty else { return false }
+        let copiedStops = try carryOverStagedRows(
+            table: StagedCachedStop.databaseTableName,
+            columns: "id, regionId, latitude, longitude, lastUpdated, stopData, name, code, agencyId",
+            regionId: regionId,
+            fromSyncID: fromSyncID,
+            toSyncID: toSyncID,
+            sortedAgencyIDs: sortedAgencyIDs,
+            batchSize: batchSize
+        )
+        _ = try carryOverStagedRows(
+            table: StagedCachedRoute.databaseTableName,
+            columns: "id, regionId, lastUpdated, routeData, agencyId",
+            regionId: regionId,
+            fromSyncID: fromSyncID,
+            toSyncID: toSyncID,
+            sortedAgencyIDs: sortedAgencyIDs,
+            batchSize: batchSize
+        )
+        return copiedStops
+    }
+
+    private func carryOverStagedRows(
+        table: String,
+        columns: String,
+        regionId: Int,
+        fromSyncID: String,
+        toSyncID: String,
+        sortedAgencyIDs: [String]?,
+        batchSize: Int
+    ) throws -> Bool {
+        var selectArgs: [DatabaseValue] = [fromSyncID.databaseValue, regionId.databaseValue]
+        let agencyFilterSQL: String
+        if let sortedAgencyIDs {
+            let placeholders = sortedAgencyIDs.map { _ in "?" }.joined(separator: ",")
+            agencyFilterSQL = "AND s.agencyId IN (\(placeholders))"
+            selectArgs.append(contentsOf: sortedAgencyIDs.map(\.databaseValue))
+        } else {
+            agencyFilterSQL = ""
+        }
+        selectArgs.append(contentsOf: [toSyncID.databaseValue, regionId.databaseValue, batchSize.databaseValue])
+        let selectSQL = """
+            SELECT s.rowid FROM \(table) s
+            WHERE s.syncID = ? AND s.regionId = ?
+            \(agencyFilterSQL)
+            AND NOT EXISTS (
+                SELECT 1 FROM \(table) t
+                WHERE t.syncID = ? AND t.regionId = ? AND t.id = s.id
+            )
+            LIMIT ?
+            """
+        let statementArgs = StatementArguments(selectArgs)
+
+        var copiedAny = false
+        var hasMore = true
+        while hasMore {
+            let batch = try database.dbQueue.write { db -> (hasMore: Bool, copied: Bool) in
+                let rowids = try Int64.fetchAll(db, sql: selectSQL, arguments: statementArgs)
+                guard !rowids.isEmpty else { return (false, false) }
                 let placeholders = rowids.map { _ in "?" }.joined(separator: ",")
                 try db.execute(
                     sql: """
-                    INSERT OR IGNORE INTO cachedRouteSync (syncID, id, regionId, lastUpdated, routeData)
-                    SELECT ?, id, regionId, lastUpdated, routeData
-                    FROM cachedRouteSync
+                    INSERT OR IGNORE INTO \(table) (syncID, \(columns))
+                    SELECT ?, \(columns)
+                    FROM \(table)
                     WHERE rowid IN (\(placeholders))
                     """,
-                    arguments: StatementArguments([toSyncID] + rowids.map { DatabaseValue(value: $0) })
+                    arguments: StatementArguments([toSyncID.databaseValue] + rowids.map(\.databaseValue))
                 )
-                return rowids.count == batchSize
+                return (rowids.count == batchSize, true)
             }
+            if batch.copied { copiedAny = true }
+            hasMore = batch.hasMore
         }
+        return copiedAny
     }
 
     /// Purges staged stops and routes for a region that belong to older superseded sync snapshots in bounded batches,
@@ -795,7 +821,9 @@ public final class StopCacheRepository: Sendable {
                         lastSuccessAt: syncState.lastSuccessAt,
                         etag: syncState.etag,
                         appVersion: syncState.appVersion,
-                        publishedSyncID: nil
+                        publishedSyncID: nil,
+                        lastModified: syncState.lastModified,
+                        agencyValidators: syncState.agencyValidators
                     )
                     try unpState.save(db)
                 }
@@ -891,8 +919,9 @@ struct StagedCachedStop: Codable, FetchableRecord, PersistableRecord {
     let stopData: Data
     let name: String?
     let code: String?
+    let agencyId: String?
 
-    init(record: CachedStop, syncID: String) {
+    init(record: CachedStop, syncID: String, agencyId: String? = nil) {
         self.syncID = syncID
         id = record.id
         regionId = record.regionId
@@ -902,6 +931,7 @@ struct StagedCachedStop: Codable, FetchableRecord, PersistableRecord {
         stopData = record.stopData
         name = record.name
         code = record.code
+        self.agencyId = agencyId
     }
 
     var cachedStop: CachedStop {
@@ -915,6 +945,7 @@ struct StagedCachedStop: Codable, FetchableRecord, PersistableRecord {
         static let latitude = Column("latitude")
         static let longitude = Column("longitude")
         static let lastUpdated = Column("lastUpdated")
+        static let agencyId = Column("agencyId")
     }
 }
 
@@ -926,13 +957,15 @@ struct StagedCachedRoute: Codable, FetchableRecord, PersistableRecord {
     let regionId: Int
     let lastUpdated: Double
     let routeData: Data
+    let agencyId: String?
 
-    init(record: CachedRoute, syncID: String) {
+    init(record: CachedRoute, syncID: String, agencyId: String? = nil) {
         self.syncID = syncID
         id = record.id
         regionId = record.regionId
         lastUpdated = record.lastUpdated
         routeData = record.routeData
+        self.agencyId = agencyId
     }
 
     var cachedRoute: CachedRoute {
@@ -944,6 +977,7 @@ struct StagedCachedRoute: Codable, FetchableRecord, PersistableRecord {
         static let id = Column("id")
         static let regionId = Column("regionId")
         static let lastUpdated = Column("lastUpdated")
+        static let agencyId = Column("agencyId")
     }
 }
 

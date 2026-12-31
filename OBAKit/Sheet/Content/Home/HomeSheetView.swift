@@ -18,7 +18,7 @@ import OBAKitCore
 /// nearby stops, recent stops, a row of shortcuts, and last the ways into
 /// the map's options, settings and More. See `HomeTab`.
 struct HomeSheetView: View {
-    @StateObject private var viewModel: HomeSheetViewModel
+    @StateObject private var viewModelOwner: ViewModelOwner
     @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
@@ -72,8 +72,22 @@ struct HomeSheetView: View {
         self.application = application
         self.onSelectAlert = onSelectAlert
         self.onOpenSettings = onOpenSettings
-        _viewModel = StateObject(wrappedValue: viewModel())
+        _viewModelOwner = StateObject(wrappedValue: ViewModelOwner(viewModel()))
     }
+
+    /// Keeps the view model for as long as the view lasts. `@State` would build
+    /// another each time the view is initialized, only to drop it, and building
+    /// one reads the store and adds it to the app's services as a delegate.
+    /// `@StateObject` builds its object once, when the view is first drawn.
+    private final class ViewModelOwner: ObservableObject {
+        let viewModel: HomeSheetViewModel
+
+        init(_ viewModel: HomeSheetViewModel) {
+            self.viewModel = viewModel
+        }
+    }
+
+    private var viewModel: HomeSheetViewModel { viewModelOwner.viewModel }
 
     /// What's on screen. Regular width has no tabs, so always Home.
     private var visibleTab: HomeTab {
@@ -359,19 +373,26 @@ struct HomeSheetView: View {
     ///
     /// Always a list: Settings and More, last, shows whatever else does,
     /// since nothing else on the panel leads to the map's options or settings.
+    ///
+    /// The list and each section in it redraw on their own; see
+    /// `ObservationScope`.
     private var homeList: some View {
-        List {
-            // Over Settings and More, when nothing else shows. Not before the
-            // first settle: until nearby has had its chance, "empty" isn't a fact.
-            if viewModel.showsEmptyState {
-                emptyState
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
+        ObservationScope {
+            List {
+                // Over Settings and More, when nothing else shows. Not before the
+                // first settle: until nearby has had its chance, "empty" isn't a fact.
+                if viewModel.showsEmptyState {
+                    emptyState
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(viewModel.visibleSections, id: \.self) { section in
+                    ObservationScope {
+                        sectionContent(for: section)
+                    }
+                }
+                settingsSection
             }
-            ForEach(viewModel.visibleSections, id: \.self) { section in
-                sectionContent(for: section)
-            }
-            settingsSection
         }
         // Applied to the `List`, matching `BookmarksListView`, rather than
         // to the bookmarks `Section` alone.
@@ -615,7 +636,8 @@ struct HomeSheetView: View {
             HomeBookmarkCards(
                 rows: viewModel.bookmarks.rows,
                 onSelect: Self.makeBookmarkSelectionHandler(application: application, coordinator: coordinator),
-                onTogglePin: { viewModel.bookmarks.togglePin($0.bookmark) }
+                onTogglePin: { viewModel.bookmarks.togglePin($0.bookmark) },
+                onSelectAlert: onSelectAlert
             )
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -665,5 +687,17 @@ struct HomeSheetView: View {
             systemImage: "mappin.slash"
         )
         .padding(.top, 40)
+    }
+}
+
+/// Draws `content` in a body of its own. SwiftUI redraws the view whose body read
+/// an `@Observable` property, so what `content` reads redraws only it, and not the
+/// view around it: a bookmark's new departure leaves the home sheet's other
+/// sections alone.
+private struct ObservationScope<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
     }
 }
