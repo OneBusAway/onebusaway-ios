@@ -345,7 +345,7 @@ final class MapSelectionCoordinator {
         ) { [weak self] in
             try await withTaskCancellationHandler {
                 try await request.mapItem
-            } onCancel: {
+            } onCancel: { [weak self] in
                 Task { @MainActor [weak self] in
                     self?.cancelMapItemRequest(id: requestID)
                 }
