@@ -270,7 +270,10 @@ nonisolated final class AppStoreScreenshotUITests: XCTestCase {
         // Broadway; … Stop ID: 11080"). It is on screen from launch, so
         // matching the name alone found the pin, skipped the tab, and swiped
         // the map. Pins always name their stop ID; rows never do.
-        let firstBookmark = app.buttons.matching(NSPredicate(format: "label CONTAINS '10 to Downtown' AND NOT label CONTAINS 'Stop ID:'")).firstMatch
+        func bookmarkRow(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label CONTAINS 'Stop ID:'", name)).firstMatch
+        }
+        let firstBookmark = bookmarkRow("10 to Downtown")
         for _ in 0..<6 where !firstBookmark.exists {
             tab.tap()
             _ = firstBookmark.waitForExistence(timeout: 5)
@@ -280,7 +283,7 @@ nonisolated final class AppStoreScreenshotUITests: XCTestCase {
         // The tab opens at the sheet's middle height, with the Home group
         // below the fold; raise the sheet so both groups show.
         firstBookmark.swipeUp()
-        let lastBookmark = app.buttons.matching(NSPredicate(format: "label CONTAINS '10 back home' AND NOT label CONTAINS 'Stop ID:'")).firstMatch
+        let lastBookmark = bookmarkRow("10 back home")
         XCTAssertTrue(lastBookmark.waitForExistence(timeout: 10), "The Home group never came into view")
 
         // A row whose arrivals fetch failed (the server sometimes answers

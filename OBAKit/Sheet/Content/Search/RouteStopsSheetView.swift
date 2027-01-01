@@ -289,7 +289,7 @@ struct RouteStopsView: View {
                             HStack {
                                 Label(Strings.schedule, systemImage: "calendar")
                                 Spacer()
-                                disclosureChevron
+                                HomeRowChevron()
                             }
                             .contentShape(.rect)
                         }
@@ -334,7 +334,7 @@ struct RouteStopsView: View {
                                 ServiceAlertGlyph()
                             }
                             Spacer()
-                            disclosureChevron
+                            HomeRowChevron()
                         }
                         .contentShape(.rect)
                     }
@@ -416,7 +416,7 @@ struct RouteStopsView: View {
                     }
                 }
                 Spacer()
-                disclosureChevron
+                HomeRowChevron()
             }
             .contentShape(.rect)
         }
@@ -463,7 +463,7 @@ struct RouteStopsView: View {
                     }
                 }
                 Spacer()
-                disclosureChevron
+                HomeRowChevron()
             }
             .contentShape(.rect)
             .accessibilityElement(children: .ignore)
@@ -471,11 +471,6 @@ struct RouteStopsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(PanelVehicleMarker.opensTripHint)
-    }
-
-    /// Hidden from VoiceOver and in the AA accent, as on the home sheet's rows.
-    private var disclosureChevron: some View {
-        HomeRowChevron()
     }
 }
 

@@ -328,7 +328,7 @@ struct MapPanelRootView: View {
         Binding(
             get: { isWeatherPopupPresented },
             set: { isPresented in
-                if isPresented, Self.isTripPlannerOnTop(of: coordinator), let presenter = factory.presentingController() {
+                if isPresented, case .tripPlanner = topRoute, let presenter = factory.presentingController() {
                     presenter.present(WeatherDetailPopupHost.makeController(viewModel: mapViewModel), animated: true)
                 } else {
                     isWeatherPopupPresented = isPresented
@@ -337,17 +337,15 @@ struct MapPanelRootView: View {
         )
     }
 
-    static func isTripPlannerOnTop(of coordinator: SheetCoordinator<AppSheetRoute>) -> Bool {
-        if case .tripPlanner = coordinator.stackedRoutes.last ?? coordinator.routeStack.last {
-            return true
-        }
-        return false
+    /// The layer the rider is looking at: the last stacked sheet, or else the
+    /// top of the base sheet's stack.
+    private var topRoute: AppSheetRoute? {
+        coordinator.stackedRoutes.last ?? coordinator.routeStack.last
     }
 
     /// The map buttons stay tappable while their own sheet is up, and a second tap
     /// stacked an identical copy on the first.
     private func pushUnlessOnTop(_ route: AppSheetRoute) {
-        let topRoute = coordinator.stackedRoutes.last ?? coordinator.routeStack.last
         guard topRoute != route else { return }
         coordinator.push(route)
     }
