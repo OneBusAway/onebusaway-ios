@@ -613,6 +613,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         // gate is only re-evaluated on the refresh tick — a departure can slip
         // inside the one-minute floor while the row still offers the button.
         guard viewModel.canCreateAlarm(for: arrivalDeparture) else { return }
+        guard !viewModel.isCancelInFlight(for: arrivalDeparture) else { return }
 
         // Add Alarm closes the card before the server answers, and the spinner lets
         // touches through. A picker opened now would take the pending flow's place,
