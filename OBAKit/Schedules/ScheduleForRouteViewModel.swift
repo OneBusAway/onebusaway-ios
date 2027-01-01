@@ -166,13 +166,18 @@ class ScheduleForRouteViewModel {
         return direction.stopIDs
     }
 
-    /// Returns a matrix of departure times: rows = trips, columns = stops.
+    struct TimetableCell {
+        let time: Date
+        let isArrivalOnly: Bool
+    }
+
+    /// Returns a matrix of scheduled visits: rows = trips, columns = stops.
     ///
     /// Matches each trip's ordered `stopTimes` against `direction.stopIDs` in
     /// sequence so circular/loop routes that visit a stop more than once map
     /// each visit to its own column (and short-turn trips leave unvisited
     /// columns `nil`).
-    var departureTimes: [[Date?]] {
+    var departureTimes: [[TimetableCell?]] {
         guard hasScheduleForSelectedDate,
               let direction = currentDirection,
               let scheduleDate = scheduleData?.scheduleDate else {
@@ -212,19 +217,22 @@ class ScheduleForRouteViewModel {
             // a later visit to the same stop stays under the right heading.
             return visits.map { visit in
                 guard let visit, visit.departureEnabled || visit.arrivalEnabled else { return nil }
-                return Self.effectiveDate(for: visit, on: scheduleDate, timeZone: timeZone)
+                return TimetableCell(
+                    time: Self.effectiveDate(for: visit, on: scheduleDate, timeZone: timeZone),
+                    isArrivalOnly: !visit.departureEnabled
+                )
             }
         }
     }
 
     /// Returns a sorted list of departure times for display
     /// Each row represents a trip, sorted by the trip's actual start time (earliest departure across all stops)
-    var sortedDepartureTimes: [[Date?]] {
+    var sortedDepartureTimes: [[TimetableCell?]] {
         guard let direction = currentDirection,
               let scheduleDate = scheduleData?.scheduleDate else {
             return []
         }
-        let indexedTrips: [(times: [Date?], startTime: Date?)] = departureTimes.enumerated().map { index, times in
+        let indexedTrips: [(times: [TimetableCell?], startTime: Date?)] = departureTimes.enumerated().map { index, times in
             let trip = direction.tripsWithStopTimes[index]
             return (times, actualStartTime(for: trip, scheduleDate: scheduleDate))
         }
@@ -241,9 +249,9 @@ class ScheduleForRouteViewModel {
         return sorted.map { $0.times }
     }
 
-    /// Returns departure times for display, formatted by `formatTime(_:)`.
+    /// Returns timetable cells in display order.
     /// All trips shown in one continuous list without AM/PM grouping
-    var departureTimesDisplay: [[Date?]] {
+    var departureTimesDisplay: [[TimetableCell?]] {
         return sortedDepartureTimes
     }
 
@@ -394,6 +402,12 @@ class ScheduleForRouteViewModel {
             guard !Task.isCancelled else { return }
             self.error = error
         }
+    }
+
+    func cellLabel(_ cell: TimetableCell?, accessible: Bool = false) -> String {
+        let time = accessible ? formatTimeAccessible(cell?.time) : formatTime(cell?.time)
+        guard cell?.isArrivalOnly == true else { return time }
+        return ScheduleStrings.arrives(at: time)
     }
 
     /// Formats a time for display in the timetable

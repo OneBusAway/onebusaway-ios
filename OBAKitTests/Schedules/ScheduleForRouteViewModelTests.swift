@@ -249,7 +249,8 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
 
         await viewModel.fetchSchedule()
 
-        let sorted = viewModel.departureTimesDisplay
+        let cells = viewModel.departureTimesDisplay
+        let sorted = cells.map { $0.map { $0?.time } }
         #expect(sorted.count == 2)
         // `1_t_early` (08:00) must sort before `1_t_late` (09:00), not after `departureTime == 0`.
         #expect(sorted[0][0] == Date(timeIntervalSince1970: 1_764_979_200 + 28_800))
@@ -259,6 +260,14 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         #expect(sorted[1][0] == Date(timeIntervalSince1970: 1_764_979_200 + 32_400))
         #expect(sorted[1][1] == nil) // Disabled entry omitted
         #expect(sorted[1][2] == Date(timeIntervalSince1970: 1_764_979_200 + 33_300))
+
+        let arrival = try #require(cells[0][2])
+        #expect(arrival.isArrivalOnly)
+        #expect(viewModel.cellLabel(arrival) == ScheduleStrings.arrives(at: viewModel.formatTime(arrival.time)))
+        #expect(viewModel.cellLabel(arrival, accessible: true) == ScheduleStrings.arrives(at: viewModel.formatTimeAccessible(arrival.time)))
+        #expect(viewModel.cellLabel(cells[0][0]) == viewModel.formatTime(sorted[0][0]))
+        #expect(viewModel.cellLabel(cells[1][1]) == "-")
+        #expect(viewModel.cellLabel(cells[1][1], accessible: true) == viewModel.formatTimeAccessible(nil))
     }
 
     @Test @MainActor
@@ -283,7 +292,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: scheduleDate)
         await viewModel.fetchSchedule()
 
-        let row = try #require(viewModel.departureTimesDisplay.first)
+        let row = try #require(viewModel.departureTimesDisplay.first).map { $0?.time }
         #expect(row == [nil, nil, scheduleDate.addingTimeInterval(30_000), scheduleDate.addingTimeInterval(31_200)])
     }
 
@@ -310,7 +319,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: scheduleDate)
         await viewModel.fetchSchedule()
 
-        let row = try #require(viewModel.departureTimesDisplay.first)
+        let row = try #require(viewModel.departureTimesDisplay.first).map { $0?.time }
         #expect(row == [scheduleDate.addingTimeInterval(28_800), nil, nil, scheduleDate.addingTimeInterval(30_600)])
     }
 
@@ -1202,7 +1211,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
 
         await viewModel.fetchSchedule()
 
-        let row = try #require(viewModel.departureTimes.first)
+        let row = try #require(viewModel.departureTimes.first).map { $0?.time }
         #expect(row.count == 4)
         let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
         let stopTimes = try #require(viewModel.currentDirection?.tripsWithStopTimes.first?.stopTimes)
@@ -1247,7 +1256,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
 
         await viewModel.fetchSchedule()
 
-        let rows = viewModel.departureTimes
+        let rows = viewModel.departureTimes.map { $0.map { $0?.time } }
         try #require(rows.count == 2)
         let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
         let trips = try #require(viewModel.currentDirection?.tripsWithStopTimes)
@@ -1290,7 +1299,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
 
         await viewModel.fetchSchedule()
 
-        let row = try #require(viewModel.departureTimes.first)
+        let row = try #require(viewModel.departureTimes.first).map { $0?.time }
         let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
         let stopTimes = try #require(viewModel.currentDirection?.tripsWithStopTimes.first?.stopTimes)
         #expect(row == [
@@ -1342,7 +1351,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
 
         await viewModel.fetchSchedule()
 
-        let rows = viewModel.departureTimes
+        let rows = viewModel.departureTimes.map { $0.map { $0?.time } }
         try #require(rows.count == 2)
         let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
         let trips = try #require(viewModel.currentDirection?.tripsWithStopTimes)
@@ -1393,7 +1402,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         #expect(viewModel.stopNames == [stopAName, missingStop, stopBName, stopAName])
         #expect(viewModel.stopNames.count == viewModel.stopIDs.count)
 
-        let row = try #require(viewModel.departureTimes.first)
+        let row = try #require(viewModel.departureTimes.first).map { $0?.time }
         #expect(row.count == viewModel.stopNames.count)
     }
 

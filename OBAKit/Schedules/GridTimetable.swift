@@ -40,17 +40,18 @@ struct GridTimetable: View {
         .id(viewModel.formattersTimeZoneGeneration)
     }
 
-    private func departureRow(times: [Date?], isAlternate: Bool) -> some View {
+    private func departureRow(times: [ScheduleForRouteViewModel.TimetableCell?], isAlternate: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(times.enumerated()), id: \.offset) { index, time in
-                Text(viewModel.formatTime(time))
+                Text(viewModel.cellLabel(time))
                     .font(.system(.body, design: .monospaced))
-                    .lineLimit(1)
+                    .lineLimit(time?.isArrivalOnly == true ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: true)
                     .minimumScaleFactor(0.8)
                     .frame(width: columnWidth, alignment: .leading)
                     .padding(.vertical, 8)
                     .padding(.horizontal, 4)
-                    .accessibilityLabel(viewModel.formatTimeAccessible(time))
+                    .accessibilityLabel(viewModel.cellLabel(time, accessible: true))
                 if index < times.count - 1 {
                     Divider()
                 }
