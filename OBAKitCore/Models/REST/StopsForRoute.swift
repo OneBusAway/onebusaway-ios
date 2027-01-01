@@ -116,6 +116,10 @@ public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferenc
         /// these can't be placed among them.
         public let revisitedStopIDs: Set<StopID>
 
+        /// The stop where every trip this way ends. Nil when the trips pass that
+        /// stop earlier too, as on a loop, so riders can board there.
+        public let terminalStopID: StopID?
+
         /// Whether any of the direction's stops is inside `mapRect`. A map asks
         /// before it moves its camera to a direction the rider switched to, so
         /// one that is already on screen stays where the rider put it.
@@ -155,7 +159,8 @@ public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferenc
                 polylines: polylines,
                 mapRect: mapRect,
                 tripDirection: entry.byDirection ? group.id : nil,
-                revisitedStopIDs: revisited
+                revisitedStopIDs: revisited,
+                terminalStopID: group.stops.last.flatMap { revisited.contains($0.id) ? nil : $0.id }
             )
         }
     }
