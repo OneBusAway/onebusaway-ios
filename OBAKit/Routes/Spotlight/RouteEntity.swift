@@ -311,22 +311,47 @@ nonisolated enum RouteEntityMapping {
         Array(entities.lazy.filter { matches(query, $0) }.prefix(searchResultLimit))
     }
 
+    static func matches(_ query: String, _ entity: RouteEntity) -> Bool {
+        match(query, entity) != nil
+    }
+
+    /// What a query found a route by.
+    nonisolated enum Match {
+        case name
+        case place
+    }
+
+    /// A query of several words can also match word by word, so "44 ballard" finds
+    /// the 44 that goes to Ballard. It then counts as found by name if any word was.
+    static func match(_ query: String, _ entity: RouteEntity) -> Match? {
+        let whole = matchWhole(query, entity)
+        let words = query.split(whereSeparator: \.isWhitespace)
+        guard whole != .name, words.count > 1 else { return whole }
+        var result = Match.place
+        for word in words {
+            guard let match = matchWhole(String(word), entity) else { return whole }
+            if match == .name { result = .name }
+        }
+        return result
+    }
+
     /// A short name matches from its start, so "4" doesn't find 14. Where the
     /// route goes, and the name of a route with no short name (a ferry's
     /// "Seattle - Bainbridge Island"), match anywhere. All of them ignore case
-    /// and diacritics (KiedyBus riders search Polish names).
-    static func matches(_ query: String, _ entity: RouteEntity) -> Bool {
+    /// and diacritics (KiedyBus riders search Polish names), and read the digits
+    /// an Arabic keyboard types.
+    private static func matchWhole(_ query: String, _ entity: RouteEntity) -> Match? {
         if let shortName = entity.shortName {
-            if shortName.range(of: query, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil {
-                return true
+            if shortName.localizedStandardRange(of: query)?.lowerBound == shortName.startIndex {
+                return .name
             }
         } else if entity.name?.localizedStandardContains(query) == true {
-            return true
+            return .name
         }
-        return entity.summary?.localizedStandardContains(query) == true
+        return entity.summary?.localizedStandardContains(query) == true ? .place : nil
     }
 
-    private static func isOrderedByName(_ lhs: RouteEntity, _ rhs: RouteEntity) -> Bool {
+    static func isOrderedByName(_ lhs: RouteEntity, _ rhs: RouteEntity) -> Bool {
         switch lhs.title.localizedStandardCompare(rhs.title) {
         case .orderedAscending: true
         case .orderedDescending: false

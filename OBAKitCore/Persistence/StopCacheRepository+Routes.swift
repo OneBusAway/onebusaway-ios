@@ -96,6 +96,17 @@ extension StopCacheRepository {
         }
     }
 
+    /// Writes one agency's routes in one transaction, for a region sync on a server
+    /// that can't list stops. Throws, as `writeSyncedStops` does, so a failed
+    /// write isn't recorded as a sync.
+    func writeSyncedRoutes(_ routes: [Route], regionId: Int, syncedAt: Date) throws {
+        try database.dbQueue.write { db in
+            for route in routes {
+                try CachedRoute(route: route, regionId: regionId, lastUpdated: syncedAt)?.save(db)
+            }
+        }
+    }
+
     /// Each route once: the published sync's row where it is at least as new
     /// as the main table's, which is the rule `visibleRoutes(routeIDs:regionId:in:)`
     /// applies. Both sides are cut to `limit` before merging, so the merged

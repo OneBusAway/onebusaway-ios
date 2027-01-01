@@ -306,6 +306,21 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         controller.dismiss(animated: false)
     }
 
+    /// The map leaves search itself once the route has loaded, which mustn't stop it.
+    @Test func `Cancelling search stops a picked route from opening, and leaving it for the route doesn't`() throws {
+        let delegate = SpyMapPanelDelegate()
+        let (application, controller, searchBar) = try makeController(dataLoader: MockDataLoader(testName: name), delegate: delegate)
+        let picked = RouteDestination(regionID: 1, routeID: "1_44")
+        controller.searchBarTextDidBeginEditing(searchBar)
+
+        controller.searchInteractor(controller.searchInteractor, showRoute: picked)
+        controller.exitSearchMode()
+        #expect(application.pendingRouteDestination == picked)
+
+        controller.searchBarCancelButtonClicked(searchBar)
+        #expect(application.pendingRouteDestination == nil)
+    }
+
     // MARK: - Nearby Stops & Alerts (@Published willSet, #2214)
 
     @Test func `Nearby stops list renders updated stops immediately on first load and subsequent pans`() throws {

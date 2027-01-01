@@ -173,6 +173,9 @@ class SearchInteractor: NSObject {
         return combined
     }
 
+    /// The region's routes to suggest while the rider types.
+    let regionRoutes = RegionRouteList()
+
     private(set) var sections: [SearchListSection] = []
 
     // MARK: - Init
@@ -229,6 +232,7 @@ class SearchInteractor: NSObject {
 
         if lastQuery.isEmpty {
             cancelPendingCachedStopLookup()
+            regionRoutes.reset()
             self.sections = emptyQuerySections(for: scope)
             return
         }
@@ -237,10 +241,11 @@ class SearchInteractor: NSObject {
             quickSearchSection(searchText: lastQuery, scope: scope)
         ]
 
-        // Before the stops: a route matches from the start of its number, so few
-        // do, while "44" can match twenty stops and push the route off screen.
+        // Before the stops: "44" can match twenty of them and push the route off
+        // screen, while the routes are few here.
         if scope.includesRoutes {
-            newSections += routeSections(searchText: lastQuery) as [SearchListSection?]
+            loadRegionRoutes()
+            newSections += routeSections(searchText: lastQuery, scope: scope) as [SearchListSection?]
         }
 
         if scope.includesStops {
@@ -264,7 +269,7 @@ class SearchInteractor: NSObject {
     private func emptyQuerySections(for scope: SearchScope) -> [SearchListSection] {
         switch scope {
         case .all:
-            let routes = delegate?.offersSearchScopes == false ? routeSections(searchText: "") : []
+            let routes = delegate?.offersSearchScopes == false ? routeSections(searchText: "", scope: scope) : []
             return [buildRecentMapItemsSection()].compactMap { $0 } + routes
         case .places:
             return [buildRecentMapItemsSection()].compactMap { $0 }
@@ -274,7 +279,15 @@ class SearchInteractor: NSObject {
                 buildBookmarksSection(searchText: "")
             ].compactMap { $0 }
         case .routes:
-            return routeSections(searchText: "")
+            return routeSections(searchText: "", scope: scope)
+        }
+    }
+
+    private func loadRegionRoutes() {
+        guard let regionID = application.currentRegion?.regionIdentifier else { return }
+        regionRoutes.load(regionID: regionID, syncCount: application.regionSyncCount, from: application.stopCacheRepository) { [weak self] in
+            guard let self else { return }
+            searchModeObjects(text: lastQuery, scope: lastScope)
         }
     }
 

@@ -47,10 +47,12 @@ struct RegionStopSyncState: Codable, Equatable, Sendable, FetchableRecord, Persi
         case partial
 
         /// Nothing usable arrived: agencies-with-coverage failed or listed no
-        /// agencies, every agency failed, or Low Data Mode refused the download.
+        /// agencies, every agency failed, or Low Data Mode refused the download. Also
+        /// a server without the endpoint that didn't answer for every agency's routes.
         case failed
 
         /// The first agency's answer was an HTML page: the server lacks the endpoint.
+        /// Every agency's routes were written instead.
         case unsupported
 
         /// A maglev server with more than one agency. maglev lists a stop shared

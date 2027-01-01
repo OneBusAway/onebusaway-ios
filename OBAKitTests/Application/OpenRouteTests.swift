@@ -110,6 +110,30 @@ final class OpenRouteTests: OBATestCase {
         await older.value
     }
 
+    /// A rider who closes search doesn't want the route they had picked in it.
+    @Test(.timeLimit(.minutes(1)))
+    func `Cancelling a route stops it, loading or held, but not a newer one`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(hangs: { $0.url?.path.contains("/api/where/stops-for-route/") ?? false })
+        let application = makeApplication(dataLoader)
+        let picked = RouteDestination(regionID: 1, routeID: "1_44")
+        let newer = RouteDestination(regionID: 1, routeID: "1_8")
+
+        application.queueOrOpenRoute(newer, isUIReady: true)
+        let opening = try #require(application.routeOpening)
+        application.cancelOpeningRoute(picked)
+        #expect(!opening.isCancelled)
+        application.cancelOpeningRoute(newer)
+        #expect(opening.isCancelled)
+        await opening.value
+
+        application.queueOrOpenRoute(newer, isUIReady: false)
+        application.cancelOpeningRoute(picked)
+        #expect(application.pendingRouteDestination == newer)
+        application.cancelOpeningRoute(newer)
+        #expect(application.pendingRouteDestination == nil)
+    }
+
     /// The rider asked for something else, so an older route still held for
     /// the UI must be dropped too. Clear `pendingRouteDestination` only when a
     /// route opens and the next drain opens the stale route instead.

@@ -26,7 +26,7 @@ struct SearchListRow: Identifiable {
         /// bookmark's default name is its stop's name, so two bookmarks on
         /// opposite sides of one street would otherwise share a row id.
         case bookmark(id: String)
-        /// A bookmarked or recent route, drawn as `RouteListRow` draws it.
+        /// A route, drawn as `RouteListRow` draws it.
         case route(Route)
         case placemark(MKMapItem)
         /// A row in a disambiguation list. Carries the underlying model's id

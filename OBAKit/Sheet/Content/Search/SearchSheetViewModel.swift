@@ -190,6 +190,13 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         searchTask?.cancel()
         searchTask = nil
         isSearching = false
+        cancelRouteRequest()
+    }
+
+    /// The app loads a picked route, so it would still open after the rider moved on.
+    private func cancelRouteRequest() {
+        if let requestedRoute { application.cancelOpeningRoute(requestedRoute) }
+        requestedRoute = nil
     }
 
     // MARK: - Voice search (#1129)
@@ -278,6 +285,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         // a later `.final` cannot search a sheet the rider already left.
         stopVoiceSearch()
         pendingPresentation?.cancel()
+        cancelRouteRequest()
         searchTask?.cancel()
         searchTask = Task { [weak self] in
             guard !Task.isCancelled else { return }
@@ -406,6 +414,9 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     /// detached — this handle lets tests await it instead of polling.
     private(set) var pendingPresentation: Task<Void, Never>?
 
+    /// The route the rider last picked here.
+    private var requestedRoute: RouteDestination?
+
     func showMapItem(_ mapItem: MKMapItem) {
         application.userDataStore.addRecentMapItem(mapItem)
         startPresentation(mapItem)
@@ -421,6 +432,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         stopVoiceSearch()
         cancelSearch()
         pendingPresentation?.cancel()
+        requestedRoute = destination
         application.queueOrOpenRoute(destination)
     }
 

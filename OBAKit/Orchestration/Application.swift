@@ -175,6 +175,10 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// See `startStopSpotlightIndexing()`. Internal so a test can install one.
     var stopSpotlightIndexer: StopSpotlightIndexer?
 
+    /// How many syncs have written the current region's stops or routes since
+    /// launch. Search reads its routes again once this changes.
+    private(set) var regionSyncCount = 0
+
     /// See `startRouteSpotlightIndexing()`. Internal so a test can install one.
     var routeSpotlightIndexer: RouteSpotlightIndexer?
 
@@ -391,6 +395,8 @@ public class Application: CoreApplication, PushServiceDelegate {
     var pendingRouteDestination: RouteDestination?
     /// The route `openRoute(_:)` is loading and showing. Internal so tests can await it.
     var routeOpening: Task<Void, Never>?
+    /// The route `routeOpening` opens.
+    var openingRouteDestination: RouteDestination?
     #if DEBUG
     /// App Store screenshot hooks, read from the launch environment and claimed
     /// once the map or region is ready. See `Application+ScreenshotSupport.swift`.
@@ -961,6 +967,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// rebuilt the index.
     public override func regionStopSyncWroteStops(regionID: Int) {
         guard regionID == currentRegion?.regionIdentifier else { return }
+        regionSyncCount += 1
         stopSpotlightIndexer?.indexOrReplace()
         routeSpotlightIndexer?.indexOrReplace()
     }
