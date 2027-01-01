@@ -133,6 +133,7 @@ struct StopDeparturesBuilder {
     }
 
     private func toggleAlarm(for departure: ArrivalDeparture) {
+        guard !viewModel.isCancelInFlight(for: departure) else { return }
         if viewModel.alarm(for: departure) != nil {
             Task {
                 guard await viewModel.cancelAlarm(for: departure) else { return }

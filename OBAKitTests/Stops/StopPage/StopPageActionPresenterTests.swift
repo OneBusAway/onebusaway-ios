@@ -9,6 +9,7 @@
 
 import UIKit
 import CoreLocation
+import SwiftUI
 import Testing
 import OTPKit
 @testable import OBAKit
@@ -629,5 +630,128 @@ final class StopPageActionPresenterTests: OBATestCase {
 
         let openedTripID = presenter.alarmFlow?.departure.tripID
         #expect(openedTripID == "trip_second")
+    }
+
+    private func makeDeparturesBuilder(
+        viewModel: StopViewModel,
+        onShowAlarmPicker: @escaping (ArrivalDeparture) -> Void
+    ) -> StopDeparturesBuilder {
+        let navigation = StopPageNavigationHandler(
+            showTrip: { _ in },
+            showScheduleForStop: {},
+            showScheduleForRoute: { _ in },
+            showWalkingDirections: {},
+            pillDirections: .none,
+            showDirectionsToHere: nil,
+            showDirectionsFromHere: nil,
+            showAlertDetail: { _ in },
+            showOnDemandService: { _ in },
+            showBookmarkEditor: { _ in },
+            shareTrip: { _ in },
+            showAlarmPicker: onShowAlarmPicker,
+            startLiveActivity: { _ in },
+            showExternalSurveyError: {},
+            showDonation: {},
+            dismissDonation: { _ in },
+            makeTripPreview: { _ in AnyView(EmptyView()) },
+            showRouteFilter: {},
+            showServiceAlerts: {},
+            showNearbyStops: {},
+            showReportProblem: {},
+            toggleProximityAlert: {},
+            closeSheet: {}
+        )
+        var expandedGroupID: String?
+        var donationHidden = false
+        var pastCollapsed = false
+        return StopDeparturesBuilder(
+            viewModel: viewModel,
+            navigation: navigation,
+            userDefaults: userDefaults,
+            onRetry: {},
+            expandedGroupID: Binding(get: { expandedGroupID }, set: { expandedGroupID = $0 }),
+            donationHidden: Binding(get: { donationHidden }, set: { donationHidden = $0 }),
+            pastCollapsed: Binding(get: { pastCollapsed }, set: { pastCollapsed = $0 })
+        )
+    }
+
+    /// Tapping the bell cancels optimistically by clearing `alarmsByDepartureID` before the
+    /// server DELETE finishes. A second tap (or a direct `showAlarmPicker` call) while that
+    /// DELETE is still in flight must not open the picker or allow a replacement POST.
+    @Test(.timeLimit(.minutes(1)))
+    func `Alarm picker and departure toggle stay shut while an alarm cancel is in flight`() async throws {
+        let host = makeHost()
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        stubArrivalsAndDepartures(dataLoader: dataLoader)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        let alarmID = "alarm-cancel-picker-race-\(UUID().uuidString)"
+        let deleteCount = SendableBox(0)
+        let alarmPosts = SendableBox(0)
+        dataLoader.mock(data: Data()) { [deleteCount] request in
+            guard request.httpMethod == "DELETE", request.url?.path.contains(alarmID) ?? false else { return false }
+            deleteCount.value += 1
+            return true
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "create_alarm.json")) { [alarmPosts] request in
+            guard request.httpMethod == "POST", request.url?.path.hasSuffix("/alarms") ?? false else { return false }
+            alarmPosts.value += 1
+            return true
+        }
+
+        let gate = GatedDataLoader(dataLoader) { request in
+            request.httpMethod == "DELETE" && (request.url?.path.contains(alarmID) ?? false)
+        }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader, transport: gate)
+        application.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        application.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: application)
+        let presenter = StopPageActionPresenter(application: application, presentingController: { host })
+        let viewModel = StopViewModel(application: application, stopID: "1_10914")
+        defer { PromptCardPresenter.shared.dismiss(animated: false) }
+
+        let time = Int(Date().timeIntervalSinceReferenceDate) + 30 * 60
+        let departure = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: time, scheduledDeparture: time, tripID: "trip_cancel_picker")
+        let alarm = try Fixtures.loadAlarm(id: alarmID)
+        alarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: departure, regionID: Fixtures.pugetSoundRegion.regionIdentifier)
+        alarm.set(tripDate: Date(timeIntervalSinceNow: 30 * 60), alarmOffset: 5)
+        viewModel.registerAlarm(alarm, for: departure)
+        try #require(viewModel.canCreateAlarm(for: departure))
+
+        var pickerRequests = 0
+        let builder = makeDeparturesBuilder(viewModel: viewModel) { dep in
+            pickerRequests += 1
+            presenter.showAlarmPicker(for: dep, viewModel: viewModel)
+        }
+
+        // First tap starts the real stop-page cancellation flow and pauses mid-DELETE.
+        builder.makeActions(for: departure).onAlarmToggle()
+        await gate.waitForRequest()
+        #expect(viewModel.isCancelInFlight(for: departure))
+
+        // Second tap through StopDeparturesBuilder while DELETE is pending must not open the picker.
+        builder.makeActions(for: departure).onAlarmToggle()
+        let hasFlowAfterToggle = presenter.alarmFlow != nil
+        #expect(pickerRequests == 0)
+        #expect(!hasFlowAfterToggle)
+
+        // Direct showAlarmPicker call while DELETE is pending must also bail out.
+        presenter.showAlarmPicker(for: departure, viewModel: viewModel)
+        let hasFlowAfterPicker = presenter.alarmFlow != nil
+        #expect(!hasFlowAfterPicker)
+        #expect(alarmPosts.value == 0)
+
+        // Once the DELETE settles, the alarm is gone and opening the picker works again.
+        gate.releaseRequest()
+        await poll(
+            until: { !viewModel.isCancelInFlight(for: departure) && application.userDataStore.alarms.isEmpty },
+            "Alarm cancellation never settled after releasing DELETE"
+        )
+        #expect(deleteCount.value == 1)
+        let remainingAlarm = viewModel.alarm(for: departure)
+        #expect(remainingAlarm == nil)
+
+        builder.makeActions(for: departure).onAlarmToggle()
+        let reopenedTripID = presenter.alarmFlow?.departure.tripID
+        #expect(pickerRequests == 1)
+        #expect(reopenedTripID == "trip_cancel_picker")
     }
 }
