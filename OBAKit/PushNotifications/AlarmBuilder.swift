@@ -241,6 +241,13 @@ class AlarmBuilder: NSObject {
         alarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: self.arrivalDeparture, regionID: currentRegion.regionIdentifier)
         alarm.set(tripDate: self.arrivalDeparture.arrivalDepartureDate, alarmOffset: minutes)
 
-        delegate?.alarmBuilder(self, alarmCreated: alarm)
+        guard let delegate else {
+            // The page that asked for the alarm has gone, and it is the page
+            // that stores one. The server has it regardless, so keep it, or the
+            // rider gets a notification for an alarm they can't see or cancel.
+            application.userDataStore.add(alarm: alarm)
+            return
+        }
+        delegate.alarmBuilder(self, alarmCreated: alarm)
     }
 }

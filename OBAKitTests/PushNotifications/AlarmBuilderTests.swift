@@ -130,6 +130,22 @@ final class AlarmBuilderTests: OBATestCase {
         #expect(alarm.deepLink?.regionID == app.currentRegion?.regionIdentifier)
     }
 
+    /// The delegate is weak and the spinner lets touches through, so the page
+    /// that stores a new alarm can be gone by the time the server answers.
+    @Test func `An alarm created after its page has gone is still stored`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let requests = stubAlarms(loader)
+        let app = try buildApp(loader)
+        let builder = AlarmBuilder(arrivalDeparture: try departure(), application: app, delegate: nil)
+        defer { LoadingOverlayPresenter.dismiss() }
+        try #require(app.userDataStore.alarms.isEmpty)
+
+        await builder.createAlarm(minutes: 7)
+
+        #expect(requests.bodies.count == 1)
+        #expect(app.userDataStore.alarms.count == 1)
+    }
+
     @Test func `A failed alarm request tells the delegate and creates no alarm`() async throws {
         let loader = MockDataLoader(testName: name)
         let requests = stubAlarms(loader, statusCode: 500)
