@@ -132,7 +132,8 @@ struct StopDeparturesSections: View {
         }
 
         // Inline donation request. Sits after the survey and before service
-        // alerts, as it did on the UIKit stop page.
+        // alerts, as it did on the UIKit stop page, but shut to one row until
+        // the rider opens it, and inset as the alerts card below it is.
         if showsDonation {
             Section {
                 // Learn More opens the same donation modal as Donate Now.
@@ -143,7 +144,7 @@ struct StopDeparturesSections: View {
                 )
                 // Deprioritized for the same reason as the survey card above.
                 .accessibilitySortPriority(-1)
-                .listRowInsets(EdgeInsets(top: 4, leading: Self.horizontalRowInset, bottom: 4, trailing: Self.horizontalRowInset))
+                .listRowInsets(EdgeInsets(top: 6, leading: Self.surveyRowInset, bottom: 6, trailing: Self.surveyRowInset))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }

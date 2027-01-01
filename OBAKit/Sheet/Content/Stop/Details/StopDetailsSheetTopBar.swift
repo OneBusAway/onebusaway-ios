@@ -23,14 +23,19 @@ import OBAKitCore
 /// The title fades in as the header scrolls away, so the sheet always names
 /// the stop the rider is looking at without repeating it while the header is
 /// on screen.
-struct StopDetailsSheetTopBar<Actions: View>: View {
-    let title: String
-    /// 0 while the header is expanded, 1 once it has collapsed.
-    let titleOpacity: Double
+struct StopDetailsSheetTopBar<Title: View, Actions: View>: View {
+    /// 0 with the list at its top, 1 once rows have scrolled under the bar.
+    /// Drives the hairline's opacity only, never layout: at the top the bar and
+    /// the route chips under it read as one header, and a rule between them
+    /// would cut the stop's name off from its routes.
+    let separatorOpacity: Double
     /// Shows a spinner after the title while a refresh the rider asked for
     /// runs; Refresh itself is in the actions' More menu.
     let isRefreshing: Bool
     let onClose: () -> Void
+    /// The stop's name and stop code, beside the buttons rather than on a row
+    /// of their own beneath them. Empty until the stop has loaded.
+    @ViewBuilder let title: Title
     @ViewBuilder let actions: Actions
 
     /// Set by the stop sheet's route background (`sheetGlassBackground`, see
@@ -41,14 +46,17 @@ struct StopDetailsSheetTopBar<Actions: View>: View {
     // MARK: - Body
 
     var body: some View {
-        HStack(spacing: 12) {
+        // Top-aligned: a name that wraps grows downward, and the buttons stay
+        // where the rider's thumb expects them.
+        HStack(alignment: .top, spacing: 12) {
             titleLabel
             controls
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
         .background(background)
-        .overlay(alignment: .bottom) { Divider() }
+        .overlay(alignment: .bottom) { Divider().opacity(separatorOpacity) }
     }
 
     /// None on sheet glass (iOS 26, light mode), where the bar is a `safeAreaBar` and the
@@ -63,15 +71,9 @@ struct StopDetailsSheetTopBar<Actions: View>: View {
     /// The title, and the refresh spinner after it: in the flexible space, so
     /// the controls don't shift as a refresh starts and ends.
     private var titleLabel: some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .opacity(titleOpacity)
-                // Hidden from VoiceOver while invisible; the header below names
-                // the stop in that state.
-                .accessibilityHidden(titleOpacity < 0.5)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            title
+                .accessibilityAddTraits(.isHeader)
             if isRefreshing {
                 ProgressView()
                     .accessibilityLabel(Strings.refresh)
@@ -107,14 +109,18 @@ struct StopDetailsSheetTopBar<Actions: View>: View {
     }
 }
 
-#Preview("Expanded") {
-    StopDetailsSheetTopBar(title: "3rd Ave & Pike St", titleOpacity: 0, isRefreshing: false, onClose: {}, actions: {
+#Preview("At the top") {
+    StopDetailsSheetTopBar(separatorOpacity: 0, isRefreshing: false, onClose: {}, title: {
+        Text("3rd Ave & Pike St").font(.stopPageTitle)
+    }, actions: {
         Image(systemName: "bookmark")
     })
 }
 
-#Preview("Collapsed") {
-    StopDetailsSheetTopBar(title: "3rd Ave & Pike St", titleOpacity: 1, isRefreshing: true, onClose: {}, actions: {
+#Preview("Scrolled") {
+    StopDetailsSheetTopBar(separatorOpacity: 1, isRefreshing: true, onClose: {}, title: {
+        Text("3rd Ave & Pike St").font(.stopPageTitle)
+    }, actions: {
         Image(systemName: "bookmark")
     })
 }
