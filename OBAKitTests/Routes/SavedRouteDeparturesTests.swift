@@ -158,6 +158,10 @@ final class SavedRouteDeparturesTests: SavedRouteTestCase {
     private var bookmarkLoader: BookmarkDataLoader!
     private var departures: SavedRouteDepartures!
 
+    isolated deinit {
+        departures?.stop()
+    }
+
     // MARK: - Helpers
 
     private func build(fix: CLLocation? = nil, savedArrivals: SavedArrivalsStore? = nil) throws {
