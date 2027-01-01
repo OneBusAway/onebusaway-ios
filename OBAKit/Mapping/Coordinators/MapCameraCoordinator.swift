@@ -57,7 +57,7 @@ final class MapCameraCoordinator {
     private var stopsRequestGeneration: UInt64 = 0
 
     /// Debounced request task for SwiftUI hosts driving `scheduleStopsRequest(in:)`.
-    private var pendingStopsRequestTask: Task<Void, Never>?
+    private(set) var pendingStopsRequestTask: Task<Void, Never>?
 
     private var isHidingRegions: Bool?
 
@@ -338,6 +338,27 @@ final class MapCameraCoordinator {
 
     // MARK: - Stop Data Loading & Caching
 
+    private struct FetchedStops {
+        let stops: [Stop]
+        let regionID: Int?
+    }
+
+    private var activeRegionID: Int? {
+        application.currentRegion?.regionIdentifier
+    }
+
+    private func isCurrentRegion(_ expectedRegionID: Int?) -> Bool {
+        activeRegionID == expectedRegionID
+    }
+
+    private func isActiveRequest(_ expectedRegionID: Int?) -> Bool {
+        !Task.isCancelled && activeRegionID == expectedRegionID
+    }
+
+    private func isCurrentRegion(_ expectedRegionID: Int?, fetchedRegionID: Int?) -> Bool {
+        activeRegionID == expectedRegionID && activeRegionID == fetchedRegionID
+    }
+
     /// Loads stops for an explicitly provided region and stores them in `stops`.
     ///
     /// Takes the region as a parameter rather than reading `mapView.region`, so
@@ -352,17 +373,22 @@ final class MapCameraCoordinator {
         guard !Task.isCancelled else { return }
         stopsRequestGeneration &+= 1
         let generation = stopsRequestGeneration
+        let requestRegionID = activeRegionID
         let mapRegion = fudgedRegion(for: region, factor: preferredLoadDataRegionFudgeFactor)
 
         do {
-            guard let stops = try await fetchStops(in: region) else { return }
-            guard !Task.isCancelled, generation == stopsRequestGeneration else { return }
+            guard let fetched = try await fetchStops(in: region) else { return }
+            guard !Task.isCancelled,
+                  generation == stopsRequestGeneration,
+                  isCurrentRegion(requestRegionID, fetchedRegionID: fetched.regionID) else { return }
 
-            onStopsLoadedForUIKit(stops)
+            onStopsLoadedForUIKit(fetched.stops)
 
-            guard !Task.isCancelled, generation == stopsRequestGeneration else { return }
+            guard !Task.isCancelled,
+                  generation == stopsRequestGeneration,
+                  isCurrentRegion(requestRegionID, fetchedRegionID: fetched.regionID) else { return }
             // Published before caching, so the pins aren't waiting on a SQLite write.
-            await saveStopsToCache(stops)
+            await saveStopsToCache(fetched.stops, regionID: fetched.regionID)
         } catch {
             // A cancelled request isn't a failure. It arrives in more than one
             // shape — Swift's `CancellationError`, or a URLSession
@@ -370,12 +396,16 @@ final class MapCameraCoordinator {
             // `scheduleStopsRequest` and check both rather than a typed catch.
             // Otherwise panning quickly across uncached area pops an error
             // bulletin for a request the user themselves superseded.
-            if Task.isCancelled || error.isCancellation || generation != stopsRequestGeneration { return }
+            if Task.isCancelled || error.isCancellation || generation != stopsRequestGeneration || !isCurrentRegion(requestRegionID) {
+                return
+            }
             Logger.error("API stop request failed, attempting cache fallback: \(error)")
 
             // On API failure, try serving from cache before showing error.
-            let cachedStops = await cachedStops(in: mapRegion)
-            if Task.isCancelled || generation != stopsRequestGeneration { return }
+            let cachedStops = await cachedStops(in: mapRegion, regionID: requestRegionID)
+            if Task.isCancelled || generation != stopsRequestGeneration || !isCurrentRegion(requestRegionID) {
+                return
+            }
             if !cachedStops.isEmpty {
                 onStopsLoadedForUIKit(cachedStops)
                 return
@@ -384,9 +414,9 @@ final class MapCameraCoordinator {
         }
     }
 
-    private func cachedStops(in mapRegion: MKCoordinateRegion) async -> [Stop] {
+    private func cachedStops(in mapRegion: MKCoordinateRegion, regionID: Int?) async -> [Stop] {
         guard
-            let regionId = application.currentRegion?.regionIdentifier,
+            let regionId = regionID,
             let repository = application.stopCacheRepository
         else {
             return []
@@ -408,22 +438,25 @@ final class MapCameraCoordinator {
         }.value
     }
 
-    private func saveStopsToCache(_ stops: [Stop]) async {
-        guard let regionId = application.currentRegion?.regionIdentifier,
+    private func saveStopsToCache(_ stops: [Stop], regionID: Int?) async {
+        guard let regionId = regionID,
               let repository = application.stopCacheRepository else { return }
         await Task.detached(priority: .userInitiated) {
             repository.saveStops(stops, regionId: regionId)
         }.value
     }
 
-    private func refreshStopCache(in region: MKCoordinateRegion) async throws -> [Stop]? {
-        guard let stops = try await fetchStops(in: region) else { return nil }
-        await saveStopsToCache(stops)
-        return stops
+    private func refreshStopCache(in region: MKCoordinateRegion, expectedRegionID: Int?) async throws -> [Stop]? {
+        guard let fetched = try await fetchStops(in: region) else { return nil }
+        guard !Task.isCancelled, isCurrentRegion(expectedRegionID, fetchedRegionID: fetched.regionID) else { return nil }
+        await saveStopsToCache(fetched.stops, regionID: fetched.regionID)
+        guard !Task.isCancelled, isCurrentRegion(expectedRegionID, fetchedRegionID: fetched.regionID) else { return nil }
+        return fetched.stops
     }
 
-    private func fetchStops(in region: MKCoordinateRegion, fudgeFactor: Double? = nil) async throws -> [Stop]? {
+    private func fetchStops(in region: MKCoordinateRegion, fudgeFactor: Double? = nil) async throws -> FetchedStops? {
         guard let apiService = application.apiService else { return nil }
+        let regionID = apiService.regionIdentifier ?? activeRegionID
 
         onDataLoadingStarted()
         defer {
@@ -433,7 +466,8 @@ final class MapCameraCoordinator {
         }
 
         let mapRegion = fudgedRegion(for: region, factor: fudgeFactor ?? preferredLoadDataRegionFudgeFactor)
-        return try await apiService.getStops(region: mapRegion).list
+        let stops = try await apiService.getStops(region: mapRegion).list
+        return FetchedStops(stops: stops, regionID: regionID)
     }
 
     private func fudgedRegion(for region: MKCoordinateRegion, factor: Double) -> MKCoordinateRegion {
@@ -444,10 +478,13 @@ final class MapCameraCoordinator {
     }
 
     @discardableResult
-    private func serveCachedStops(in region: MKCoordinateRegion) async -> Bool {
-        guard !Task.isCancelled else { return false }
-        let cachedStops = await cachedStops(in: fudgedRegion(for: region, factor: preferredLoadDataRegionFudgeFactor))
-        guard !cachedStops.isEmpty, !Task.isCancelled else { return false }
+    private func serveCachedStops(in region: MKCoordinateRegion, regionID: Int?) async -> Bool {
+        guard !Task.isCancelled, isCurrentRegion(regionID) else { return false }
+        let cachedStops = await cachedStops(
+            in: fudgedRegion(for: region, factor: preferredLoadDataRegionFudgeFactor),
+            regionID: regionID
+        )
+        guard !cachedStops.isEmpty, !Task.isCancelled, isCurrentRegion(regionID) else { return false }
 
         onStopsPublishedForSwiftUI(cachedStops)
         return true
@@ -495,16 +532,17 @@ final class MapCameraCoordinator {
         }
 
         pendingStopsRequestTask?.cancel()
+        let requestRegionID = activeRegionID
         pendingStopsRequestTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, self.isActiveRequest(requestRegionID) else { return }
 
             // Publish the band around this region immediately (before the
             // debounce), so a settle over a recently-viewed area shows pins
             // without waiting on the network.
-            let servedFromCache = await self.serveCachedStops(in: region)
+            let servedFromCache = await self.serveCachedStops(in: region, regionID: requestRegionID)
 
             try? await Task.sleep(for: .seconds(Self.stopsRequestDebounceInterval))
-            guard !Task.isCancelled else { return }
+            guard self.isActiveRequest(requestRegionID) else { return }
 
             do {
                 // Refresh the cache, but don't publish the raw response —
@@ -517,29 +555,15 @@ final class MapCameraCoordinator {
                 // publishes `fetched` directly; with one it re-serves the cache
                 // band, which can still hold earlier stops because saving
                 // upserts rather than replacing the region.
-                guard let fetched = try await self.refreshStopCache(in: region), !Task.isCancelled else { return }
+                guard let fetched = try await self.refreshStopCache(in: region, expectedRegionID: requestRegionID),
+                      self.isActiveRequest(requestRegionID) else { return }
 
                 // Nothing in view: look wider once before showing an empty map.
-                if await self.publishWidenedStopsIfEmpty(fetched, in: region) {
+                if await self.publishWidenedStopsIfEmpty(fetched, in: region, expectedRegionID: requestRegionID) {
                     return
                 }
 
-                if self.application.stopCacheRepository == nil {
-                    // No cache to round-trip through, so publish directly —
-                    // otherwise the map would show no pins at all.
-                    self.onStopsPublishedForSwiftUI(fetched)
-                } else {
-                    // Re-serve the band with the fresh stops: band → band, a
-                    // clean incremental add, never band → narrow → band.
-                    let republished = await self.serveCachedStops(in: region)
-
-                    // Cache reads can be empty after a successful fetch (e.g. cache write
-                    // failure or missing cache key). Fall back to the fetched stops so the
-                    // map isn't left blank, unless the request was cancelled by a newer one.
-                    if !republished, !Task.isCancelled {
-                        self.onStopsPublishedForSwiftUI(fetched)
-                    }
-                }
+                await self.publishScheduledStops(fetched, in: region, regionID: requestRegionID)
             } catch {
                 // A cancelled request isn't a failure — it's the expected
                 // outcome of a newer camera settle superseding this one, and it
@@ -549,7 +573,7 @@ final class MapCameraCoordinator {
                 // rather than a typed catch. Surfacing it would pop a modal
                 // error bulletin every time the user pans across an uncached
                 // area twice in quick succession.
-                if Task.isCancelled || error.isCancellation {
+                if error.isCancellation || !self.isActiveRequest(requestRegionID) {
                     return
                 }
                 Logger.error("Map panel stop refresh failed: \(error)")
@@ -558,6 +582,28 @@ final class MapCameraCoordinator {
                     await self.application.displayError(error)
                 }
             }
+        }
+    }
+
+    private func publishScheduledStops(_ fetched: [Stop], in region: MKCoordinateRegion, regionID: Int?) async {
+        guard isActiveRequest(regionID) else { return }
+
+        if application.stopCacheRepository == nil {
+            // No cache to round-trip through, so publish directly —
+            // otherwise the map would show no pins at all.
+            onStopsPublishedForSwiftUI(fetched)
+            return
+        }
+
+        // Re-serve the band with the fresh stops: band → band, a
+        // clean incremental add, never band → narrow → band.
+        let republished = await serveCachedStops(in: region, regionID: regionID)
+
+        // Cache reads can be empty after a successful fetch (e.g. cache write
+        // failure or missing cache key). Fall back to the fetched stops so the
+        // map isn't left blank, unless the request was cancelled by a newer one.
+        if !republished, isActiveRequest(regionID) {
+            onStopsPublishedForSwiftUI(fetched)
         }
     }
 
@@ -576,19 +622,26 @@ final class MapCameraCoordinator {
     ///
     /// Published as fetched: the cache band read only covers the default
     /// fudge factor, so re-serving from the cache would drop the wider stops.
-    private func publishWidenedStopsIfEmpty(_ fetched: [Stop], in region: MKCoordinateRegion) async -> Bool {
+    private func publishWidenedStopsIfEmpty(
+        _ fetched: [Stop],
+        in region: MKCoordinateRegion,
+        expectedRegionID: Int?
+    ) async -> Bool {
         guard fetched.isEmpty else { return false }
-        let widened: [Stop]
+        let widened: FetchedStops
         do {
-            widened = try await fetchStops(in: region, fudgeFactor: Self.expandedSearchFudgeFactor) ?? []
+            guard let result = try await fetchStops(in: region, fudgeFactor: Self.expandedSearchFudgeFactor) else {
+                return !isCurrentRegion(expectedRegionID)
+            }
+            widened = result
         } catch {
-            return Task.isCancelled || error.isCancellation
+            return Task.isCancelled || error.isCancellation || !isCurrentRegion(expectedRegionID)
         }
-        guard !Task.isCancelled else { return true }
-        guard !widened.isEmpty else { return false }
-        await saveStopsToCache(widened)
-        guard !Task.isCancelled else { return true }
-        onStopsPublishedForSwiftUI(widened)
+        guard !Task.isCancelled, isCurrentRegion(expectedRegionID, fetchedRegionID: widened.regionID) else { return true }
+        guard !widened.stops.isEmpty else { return false }
+        await saveStopsToCache(widened.stops, regionID: widened.regionID)
+        guard !Task.isCancelled, isCurrentRegion(expectedRegionID, fetchedRegionID: widened.regionID) else { return true }
+        onStopsPublishedForSwiftUI(widened.stops)
         return true
     }
 
