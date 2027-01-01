@@ -91,6 +91,20 @@ final class RegionRouteListTests: OBATestCase {
         #expect(found == ["1_1", "1_2"])
     }
 
+    @Test func `A sync that leaves no routes clears the old ones`() async throws {
+        let old = try item("1_1", "11")
+        let hasSynced = Mutex(false)
+        list.readItems = { _, _ in hasSynced.withLock { $0 } ? [] : [old] }
+        load(1)
+        await poll(until: { self.loads == 1 }, "The routes never loaded")
+
+        hasSynced.withLock { $0 = true }
+        load(1, syncCount: 1)
+        #expect(found == ["1_1"])
+        await poll(until: { self.loads == 2 }, "The empty reload never landed")
+        #expect(found.isEmpty)
+    }
+
     @Test func `Changing regions replaces the routes`() async throws {
         try readOneRoutePerRegion()
         load(1)

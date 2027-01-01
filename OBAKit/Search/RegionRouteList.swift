@@ -46,7 +46,8 @@ final class RegionRouteList {
         let readItems = readItems
         loadTask = Task { [weak self] in
             let items = await Task.detached(priority: .userInitiated) { readItems(cache, regionID) }.value
-            guard !Task.isCancelled, let self, !items.isEmpty else { return }
+            // An empty reload still replaces the old routes: the cache has none left.
+            guard !Task.isCancelled, let self, !(items.isEmpty && self.items.isEmpty) else { return }
             self.items = items
             onLoad()
         }
