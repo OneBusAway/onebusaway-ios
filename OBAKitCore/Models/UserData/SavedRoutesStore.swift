@@ -33,6 +33,11 @@ public protocol SavedRoutesStoreProtocol: NSObjectProtocol {
     /// - Returns: `false` when the change couldn't be saved; nothing changed.
     @discardableResult
     func delete(savedRoute: SavedRoute) -> Bool
+
+    /// Deletes every saved route of one region.
+    /// - Returns: `false` when the change couldn't be saved; nothing changed.
+    @discardableResult
+    func deleteSavedRoutes(inRegion regionIdentifier: RegionIdentifier) -> Bool
 }
 
 // MARK: - UserDefaultsStore + Saved Routes
@@ -57,6 +62,13 @@ extension UserDefaultsStore {
     @discardableResult
     public func delete(savedRoute: SavedRoute) -> Bool {
         persist(savedRoutes: savedRoutes.filter { $0.id != savedRoute.id })
+    }
+
+    @discardableResult
+    public func deleteSavedRoutes(inRegion regionIdentifier: RegionIdentifier) -> Bool {
+        let all = savedRoutes
+        let others = all.filter { $0.regionIdentifier != regionIdentifier }
+        return others.count == all.count || persist(savedRoutes: others)
     }
 
     private func persist(savedRoutes: [SavedRoute]) -> Bool {

@@ -117,25 +117,12 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     }
 
     /// One element of a stored list, `nil` when it can't be read.
-    private struct StoredElement<Element: Decodable>: Decodable {
-        let element: Element?
-
-        init(from decoder: Decoder) throws {
-            do {
-                element = try Element(from: decoder)
-            } catch {
-                Logger.error("Skipping a stored \(Element.self) that can't be read: \(error)")
-                element = nil
-            }
-        }
-    }
-
     /// Decodes a stored list, leaving out the elements that can't be read.
     ///
     /// Decoding `[Element]` whole would lose every element to a single bad one,
     /// for good once the next change is written.
     func decodeReadableElements<Element: Decodable>(of type: Element.Type, key: String) -> [Element] {
-        let stored = decodeUserDefaultsObjects(type: [StoredElement<Element>].self, key: key) ?? []
+        let stored = decodeUserDefaultsObjects(type: [ReadableElement<Element>].self, key: key) ?? []
         return stored.compactMap(\.element)
     }
 

@@ -246,6 +246,36 @@ final class OBABackupArchiveTests: OBATestCase {
         #expect(target.savedRoutes.map(\.route.shortName) == ["44 old", "8"])
     }
 
+    /// Refusing the file for it would lose the rider's bookmarks as well.
+    @Test func `One unreadable saved route is left out of a backup, and the rest comes back`() throws {
+        let (sourceDefaults, sourceSuite) = makeDefaults()
+        let (targetDefaults, targetSuite) = makeDefaults()
+        defer {
+            UserDefaults().removePersistentDomain(forName: sourceSuite)
+            UserDefaults().removePersistentDomain(forName: targetSuite)
+        }
+        let source = UserDefaultsStore(userDefaults: sourceDefaults)
+        source.add(Bookmark(name: "Home Stop", regionIdentifier: 1, stop: sampleStop()), to: nil)
+        for (id, shortName) in [("1_8", "8"), ("1_44", "44"), ("1_49", "49")] {
+            source.add(savedRoute: try savedRoute(id, shortName))
+        }
+        let exportedAt = Date(timeIntervalSince1970: 1_798_000_000)
+        let exported = try OBABackupArchive.export(from: source, customRegions: [], appVersion: "26.5.0", exportedAt: exportedAt).encodedJSONData()
+        var file = try #require(try JSONSerialization.jsonObject(with: exported) as? [String: Any])
+        var routes = try #require(file["savedRoutes"] as? [[String: Any]])
+        routes[1]["route"] = "not a route"
+        file["savedRoutes"] = routes
+
+        let archive = try OBABackupArchive.decode(from: JSONSerialization.data(withJSONObject: file))
+        let target = UserDefaultsStore(userDefaults: targetDefaults)
+        try archive.restore(into: target, mode: .merge)
+
+        #expect(target.savedRoutes.map(\.route.shortName) == ["8", "49"])
+        #expect(target.bookmarks.map(\.name) == ["Home Stop"])
+        #expect(archive.appVersion == "26.5.0")
+        #expect(archive.exportedAt == exportedAt)
+    }
+
     /// Archives from before routes could be saved have no such key. They say
     /// nothing about saved routes, so even replacing keeps the rider's.
     @Test func `A backup from before saved routes leaves them alone`() throws {

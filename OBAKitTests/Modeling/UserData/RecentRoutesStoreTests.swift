@@ -101,6 +101,16 @@ final class RecentRoutesStoreTests: OBATestCase {
         #expect(reloaded.recentRoutes.map(\.id) == ["1_4", "1_3", "1_1"])
     }
 
+    @Test func `Deleting a region's recent routes leaves the other regions', in order`() throws {
+        for (id, region) in [("1_8", 1), ("c_1", 1500), ("1_44", 1)] {
+            try open(id, region: region)
+        }
+
+        store.deleteRecentRoutes(inRegion: 1500)
+
+        #expect(reloaded.recentRoutes.map(\.id) == ["1_44", "1_8"])
+    }
+
     @Test func `Clearing the recent routes leaves the saved ones`() throws {
         try open("1_44")
         store.add(savedRoute: try SavedRoutesStoreTests.makeSavedRoute("1_44"))

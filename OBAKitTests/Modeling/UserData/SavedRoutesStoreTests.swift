@@ -70,6 +70,20 @@ final class SavedRoutesStoreTests: OBATestCase {
         #expect(reloaded.map(\.regionIdentifier) == [2])
     }
 
+    @Test func `Deleting a region's routes leaves the other regions' and posts one change`() throws {
+        for (id, region) in [("1_44", 1), ("c_1", 1500), ("1_8", 1), ("c_2", 1500)] {
+            store.add(savedRoute: try Self.makeSavedRoute(id, region: region))
+        }
+        let posted = NotificationCounter([.savedRoutesDidChange], object: store)
+
+        #expect(store.deleteSavedRoutes(inRegion: 1500))
+        #expect(reloaded.map(\.route.id) == ["1_44", "1_8"])
+        #expect(posted.names.count == 1)
+
+        #expect(store.deleteSavedRoutes(inRegion: 1500))
+        #expect(posted.names.count == 1)
+    }
+
     /// Decoded as one array, the bad entry would empty the list, and the next save
     /// would write that empty list over the other routes.
     @Test func `One unreadable entry is skipped, and saving another route keeps the rest`() throws {
@@ -108,9 +122,11 @@ final class SavedRoutesStoreTests: OBATestCase {
 
         let added = store.add(savedRoute: try Self.makeSavedRoute("1_8"))
         let deleted = store.delete(savedRoute: saved)
+        let deletedRegion = store.deleteSavedRoutes(inRegion: 1)
 
         #expect(!added)
         #expect(!deleted)
+        #expect(!deletedRegion)
         #expect(posted.names.isEmpty)
         #expect(reloaded.map(\.route.id) == ["1_44"])
     }

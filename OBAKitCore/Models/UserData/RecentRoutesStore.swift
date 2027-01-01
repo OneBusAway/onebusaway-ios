@@ -27,6 +27,9 @@ public protocol RecentRoutesStoreProtocol: NSObjectProtocol {
     /// Deletes every recent route, in every region.
     func deleteAllRecentRoutes()
 
+    /// Deletes every recent route of one region.
+    func deleteRecentRoutes(inRegion regionIdentifier: RegionIdentifier)
+
     /// The maximum number of recent routes that will be stored.
     var maximumRecentRoutesCount: Int { get }
 }
@@ -57,6 +60,13 @@ extension UserDefaultsStore {
 
     public func deleteAllRecentRoutes() {
         userDefaults.removeObject(forKey: UserDefaultsKeys.recentRoutes)
+    }
+
+    public func deleteRecentRoutes(inRegion regionIdentifier: RegionIdentifier) {
+        let all = recentRoutes
+        let others = all.filter { $0.regionIdentifier != regionIdentifier }
+        guard others.count < all.count else { return }
+        persistUserDefaultsObjects(others, key: UserDefaultsKeys.recentRoutes, label: "recentRoutes")
     }
 
     public var maximumRecentRoutesCount: Int {
