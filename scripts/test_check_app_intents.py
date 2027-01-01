@@ -485,6 +485,61 @@ class CheckAppIntentsTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
 
+    def test_keys_supports_none_and_empty_list(self):
+        self.assertEqual(checker.keys(None), set())
+        self.assertEqual(checker.keys([]), set())
+        self.assertEqual(checker.keys({"A": {}}), {"A"})
+        self.assertEqual(checker.keys([{"identifier": "B"}]), {"B"})
+
+    def test_string_tables_ignores_non_string_table_values(self):
+        payload = {
+            "table": "AppIntents",
+            "nested": {
+                "ignored": {"table": 42},
+                "items": [{"table": "AppShortcuts"}],
+            },
+        }
+        self.assertEqual(checker.string_tables(payload, set()), {"AppIntents", "AppShortcuts"})
+
+    def test_module_name_decodes_two_digit_length_prefix(self):
+        self.assertEqual(checker.module_name("6OBAKit0A17AppIntentsPackageV"), "OBAKit")
+        self.assertEqual(checker.module_name("11OBAKitWatch0B7PackageV"), "OBAKitWatch")
+
+    def test_no_arguments_exits_with_usage(self):
+        res = subprocess.run(
+            [sys.executable, str(_script_path)],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("Usage: scripts/check_app_intents", res.stderr)
+
+    def test_extension_packagedata_accepts_host_app_framework_metadata(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            app = self._create_app_bundle(
+                root,
+                "OneBusAway",
+                "org.onebusaway.iphone",
+                include_widget=True,
+                widget_packagedata_includes=["9OBAWidget0C10ExtensionsV"],
+            )
+            missing = subprocess.run(
+                [sys.executable, str(_script_path), str(app)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("no OBAWidget.framework carries Metadata.appintents", missing.stderr)
+
+            (app / "Frameworks" / "OBAWidget.framework" / "Metadata.appintents").mkdir(parents=True)
+            present = subprocess.run(
+                [sys.executable, str(_script_path), str(app)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(present.returncode, 0, present.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
