@@ -200,7 +200,8 @@ final class BookmarkWidgetRefresherTests: OBATestCase {
     @Test @MainActor func `Widget kind matches the registered extension kind`() {
         #expect(WidgetKinds.bookmarksWidget == "OBAWidget")
         #expect(WidgetKinds.nextDepartureWidget == "NextDepartureWidget")
-        #expect(WidgetKinds.timelineKinds == ["OBAWidget", "NextDepartureWidget"])
+        #expect(WidgetKinds.stopBoardWidget == "OBAStopBoardWidget")
+        #expect(WidgetKinds.timelineKinds == ["OBAWidget", "NextDepartureWidget", "OBAStopBoardWidget"])
     }
 
     @Test @MainActor func `ReloadAllTimelines reloads every registered widget kind`() {

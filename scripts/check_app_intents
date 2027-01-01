@@ -90,6 +90,7 @@ EXPECTED_WIDGET = {
         "RefreshWidgetIntent",
         "NextBookmarkPageIntent",
         "PreviousBookmarkPageIntent",
+        "SelectStopBoardBookmarkIntent",
         "SelectBookmarkControlIntent",
         "OpenBookmarkControlIntent",
         "TrackTripControlIntent",
