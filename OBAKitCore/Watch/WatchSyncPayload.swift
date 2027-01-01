@@ -526,7 +526,6 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         var seenIDs = Set<String>()
         let candidates = agencyAlerts
             .compactMap { WatchServiceAlert(agencyAlert: $0, matching: bookmarks, now: now) }
-            .filter { seenIDs.insert($0.id).inserted }
             .sorted { lhs, rhs in
                 if lhs.severity != rhs.severity {
                     return lhs.severity > rhs.severity
@@ -538,6 +537,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
                 }
                 return lhs.id < rhs.id
             }
+            .filter { seenIDs.insert($0.id).inserted }
 
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
