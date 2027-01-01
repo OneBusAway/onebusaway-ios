@@ -93,12 +93,11 @@ final class StopArrivalsStoreModel {
         self.bookmarkContext = bookmarkContext
         self.minutesAfter = Self.defaultMinutesAfter
 
-        let timeZoneChanges = NotificationCenter.default.notifications(named: .formattersTimeZoneDidChange, object: environment.formatters)
-        timeZoneTask = Task { [weak self] in
-            for await _ in timeZoneChanges {
-                guard !Task.isCancelled, let self else { return }
-                self.formattersTimeZoneGeneration += 1
-            }
+        timeZoneTask = NotificationCenter.default.observeOnMainActor(
+            named: .formattersTimeZoneDidChange,
+            object: environment.formatters
+        ) { [weak self] in
+            self?.formattersTimeZoneGeneration += 1
         }
     }
 

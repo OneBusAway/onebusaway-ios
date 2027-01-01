@@ -62,16 +62,13 @@ final class StopFilterController {
 
         self.lastBikeState = currentBikeState
 
-        let defaultsChanges = NotificationCenter.default.notifications(
+        userDefaultsTask = NotificationCenter.default.observeOnMainActor(
             named: UserDefaults.didChangeNotification,
             object: environment.userDefaults
-        )
-        userDefaultsTask = Task { [weak self] in
-            for await _ in defaultsChanges {
-                guard !Task.isCancelled, let self else { return }
-                self.syncArrivalDepartureFilterFromDefaults()
-                self.syncBikeStateFromDefaults()
-            }
+        ) { [weak self] in
+            guard let self else { return }
+            self.syncArrivalDepartureFilterFromDefaults()
+            self.syncBikeStateFromDefaults()
         }
     }
 

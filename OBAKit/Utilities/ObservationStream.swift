@@ -87,3 +87,30 @@ final class AsyncEventBroadcaster<Element: Sendable> {
         continuations.removeAll()
     }
 }
+
+extension NotificationCenter {
+    /// Observes `name` scoped to `object` and runs `handler` on the main actor
+    /// until the returned `Task` is cancelled.
+    ///
+    /// Uses `addObserver(forName:object:queue:using:)` so non-`Sendable` poster
+    /// objects (such as `Formatters` and `UserDefaults`) can still be filtered by
+    /// identity without requiring `Sendable`.
+    @MainActor
+    func observeOnMainActor(
+        named name: Notification.Name,
+        object: AnyObject?,
+        handler: @escaping @MainActor () -> Void
+    ) -> Task<Void, Never> {
+        let (stream, continuation) = AsyncStream<Void>.makeStream()
+        let observer = addObserver(forName: name, object: object, queue: nil) { _ in
+            continuation.yield()
+        }
+        return Task { @MainActor in
+            defer { self.removeObserver(observer) }
+            for await _ in stream {
+                guard !Task.isCancelled else { break }
+                handler()
+            }
+        }
+    }
+}
