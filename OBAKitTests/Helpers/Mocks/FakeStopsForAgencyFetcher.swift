@@ -21,22 +21,30 @@ actor FakeStopsForAgencyFetcher: StopsForAgencyFetching {
     private let agencyIDs: [String]
     private let maglev: Bool
     private var answers: [String: Result<StopsForAgencyResult, any Error>]
-    private var heldAgency: String?
+    private var routes: [String: Result<[Route], any Error>]
+    private var heldRequest: String?
     private var heldFailure: (any Error)?
     private var heldCall: CheckedContinuation<Void, Never>?
     private var holdingWaiters: [CheckedContinuation<Void, Never>] = []
 
-    init(agencyIDs: [String], maglev: Bool = false, answers: [String: Result<StopsForAgencyResult, any Error>]) {
+    /// An agency missing from `routes` runs none.
+    init(agencyIDs: [String], maglev: Bool = false, answers: [String: Result<StopsForAgencyResult, any Error>], routes: [String: Result<[Route], any Error>] = [:]) {
         self.agencyIDs = agencyIDs
         self.maglev = maglev
         self.answers = answers
+        self.routes = routes
     }
 
     /// Holds `agency`'s answer until `release()`. With `failure`, the held call
     /// then throws it instead of answering.
     func hold(agency: String, failingWith failure: (any Error)? = nil) {
-        heldAgency = agency
+        heldRequest = "stops \(agency)"
         heldFailure = failure
+    }
+
+    /// `hold(agency:)` for the agency's routes.
+    func holdRoutes(agency: String) {
+        heldRequest = "routes \(agency)"
     }
 
     /// Returns once a call is being held. Pair with a test time limit.
@@ -69,20 +77,29 @@ actor FakeStopsForAgencyFetcher: StopsForAgencyFetching {
             parts.append("if-modified-since \(lastModified)")
         }
         calls.append(parts.joined(separator: " "))
-        if heldAgency == id {
-            heldAgency = nil
-            isHolding = true
-            holdingWaiters.forEach { $0.resume() }
-            holdingWaiters.removeAll()
-            await withCheckedContinuation { heldCall = $0 }
-            isHolding = false
-            if let heldFailure {
-                throw heldFailure
-            }
-        }
+        try await holdIfAsked("stops \(id)")
         guard let answer = answers[id] else {
             throw APIError.requestNotFound(HTTPURLResponse(url: URL(string: "https://www.example.com")!, statusCode: 404, httpVersion: "2", headerFields: ["Content-Type": "application/json"])!)
         }
         return try answer.get()
+    }
+
+    func getRoutesForAgency(id: String) async throws -> [Route] {
+        calls.append("routes \(id)")
+        try await holdIfAsked("routes \(id)")
+        return try routes[id]?.get() ?? []
+    }
+
+    private func holdIfAsked(_ request: String) async throws {
+        guard heldRequest == request else { return }
+        heldRequest = nil
+        isHolding = true
+        holdingWaiters.forEach { $0.resume() }
+        holdingWaiters.removeAll()
+        await withCheckedContinuation { heldCall = $0 }
+        isHolding = false
+        if let heldFailure {
+            throw heldFailure
+        }
     }
 }

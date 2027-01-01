@@ -88,14 +88,14 @@ final class RegionStopSyncServiceTests {
         #expect(try cachedIDs() == ["1_kept"])
     }
 
-    @Test func `An HTML page from the first agency records unsupported and writes nothing`() async throws {
+    @Test func `An HTML page from the first agency records unsupported and writes no stops`() async throws {
         let fetcher = FakeStopsForAgencyFetcher(agencyIDs: ["1", "2"], answers: ["1": error(404, "text/html;charset=utf-8"), "2": stops("2_c")])
 
         await makeService().sync(regionID: 1, using: fetcher)
 
         #expect(try cachedIDs().isEmpty)
         #expect(try repository.syncState(regionId: 1)?.outcome == .unsupported)
-        #expect(await fetcher.calls == ["agencies", "config", "stops 1"])
+        #expect(await fetcher.calls == ["agencies", "config", "stops 1", "routes 1", "routes 2"])
     }
 
     /// A later agency failing can't mean the endpoint is missing. What arrived

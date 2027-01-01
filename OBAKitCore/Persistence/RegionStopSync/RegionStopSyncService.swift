@@ -136,11 +136,16 @@ protocol StopsForAgencyFetching: Sendable {
     func getAgencyIDs() async throws -> [String]
     func isMaglevServer() async throws -> Bool
     func getStopsForAgency(id: String, ifNoneMatch etag: String?, ifModifiedSince lastModified: String?) async throws -> StopsForAgencyResult
+    func getRoutesForAgency(id: String) async throws -> [Route]
 }
 
 extension RESTAPIService: StopsForAgencyFetching {
     nonisolated func getAgencyIDs() async throws -> [String] {
         try await getAgenciesWithCoverage().list.map(\.agencyID)
+    }
+
+    nonisolated func getRoutesForAgency(id: String) async throws -> [Route] {
+        try await getRoutesForAgency(agencyID: id).list
     }
 }
 
@@ -151,6 +156,9 @@ extension RESTAPIService: StopsForAgencyFetching {
 /// Agencies are fetched one at a time, in order. Only the first agency can
 /// prove the server lacks the endpoint; a later failure makes the sync partial.
 /// Only a complete sync deletes the stops the server no longer lists.
+///
+/// A server without the endpoint still lists each agency's routes, so those are
+/// cached instead, and a route search there covers the region too.
 ///
 /// No mutable state, so `Sendable` without being an actor. Runs from a detached
 /// task (see `RegionStopSyncScheduler`): decoding a large region takes about a
@@ -180,8 +188,8 @@ final class RegionStopSyncService: Sendable {
     }
 
     /// Syncs `regionID` through `fetcher` if `RegionStopSyncPolicy` says it's due.
-    /// Returns whether a complete or partial sync wrote stops, so the caller can
-    /// rebuild what it derives from the cache.
+    /// Returns whether it wrote stops, or routes alone where the server lists no
+    /// stops, so the caller can rebuild what it derives from the cache.
     ///
     /// Cancelling the calling task stops it before its next request or publication,
     /// so staged rows from an interrupted region switch remain invisible. Once the
@@ -239,7 +247,7 @@ final class RegionStopSyncService: Sendable {
         }
     }
 
-    /// Returns whether it wrote stops.
+    /// Returns whether it wrote anything.
     private func run(
         regionID: Int,
         fetcher: any StopsForAgencyFetching,
@@ -267,7 +275,7 @@ final class RegionStopSyncService: Sendable {
             return false
         }
 
-        guard case let .finished(failedAgencies, notModifiedAgencyIDs, newValidators, wroteAny) = try await fetchAgencies(
+        let pass = try await fetchAgencies(
             agencyIDs,
             regionID: regionID,
             fetcher: fetcher,
@@ -276,7 +284,11 @@ final class RegionStopSyncService: Sendable {
             isMaglev: isMaglev,
             previous: previous,
             syncID: syncID
-        ) else { return false }
+        )
+        if case .unsupported = pass {
+            return try await syncRoutes(ofAgencies: agencyIDs, regionID: regionID, fetcher: fetcher, start: start, previous: previous)
+        }
+        guard case let .finished(failedAgencies, notModifiedAgencyIDs, newValidators, wroteAny) = pass else { return false }
 
         // Cancellation is checked before publication. Once the marker is saved,
         // the snapshot is committed and cancellation must not turn it into a
@@ -441,10 +453,48 @@ final class RegionStopSyncService: Sendable {
         }
     }
 
-    /// How fetching every agency ended: with an outcome already recorded (no
-    /// endpoint, or nothing changed), or with what's left for `run` to record.
+    /// Caches the routes of a server without stops-for-agency. Deletes nothing:
+    /// a route the server drops expires like any cached row. Returns whether it
+    /// wrote any.
+    private func syncRoutes(
+        ofAgencies agencyIDs: [String],
+        regionID: Int,
+        fetcher: any StopsForAgencyFetching,
+        start: Date,
+        previous: RegionStopSyncState?
+    ) async throws -> Bool {
+        var failedAgencies = 0
+        var wroteAny = false
+        for agencyID in agencyIDs {
+            try Task.checkCancellation()
+            do {
+                let routes = try await fetcher.getRoutesForAgency(id: agencyID)
+                try Task.checkCancellation()
+                try repository.writeSyncedRoutes(routes, regionId: regionID, syncedAt: start)
+                wroteAny = wroteAny || !routes.isEmpty
+            } catch {
+                // URLSession reports a cancelled request as URLError.cancelled.
+                if Task.isCancelled { throw CancellationError() }
+                Logger.warn("Region stop sync: the routes of agency \(agencyID) in region \(regionID) failed: \(error)")
+                failedAgencies += 1
+            }
+        }
+
+        if failedAgencies == 0 {
+            record(.unsupported, regionID: regionID, at: start, lastSuccessAt: nil, etag: nil, publishedSyncID: previous?.publishedSyncID)
+        } else {
+            // Tries again in an hour, rather than in the week an unsupported server waits.
+            recordFailed(regionID: regionID, at: start, previous: previous)
+        }
+        return wroteAny
+    }
+
+    /// How fetching every agency ended: with an outcome already recorded (nothing
+    /// changed, or Low Data Mode), on a server without the endpoint, or with
+    /// what's left for `run` to record.
     private enum AgencyPass {
         case recorded
+        case unsupported
         case finished(
             failedAgencies: Int,
             notModifiedAgencyIDs: Set<String>,
@@ -484,8 +534,7 @@ final class RegionStopSyncService: Sendable {
                 )
             } catch let error as APIError where index == 0 && error.meansStopsForAgencyUnsupported {
                 Logger.info("Region stop sync: region \(regionID)'s server has no stops-for-agency.")
-                record(.unsupported, regionID: regionID, at: start, lastSuccessAt: nil, etag: nil, publishedSyncID: previous?.publishedSyncID)
-                return .recorded
+                return .unsupported
             } catch is CancellationError {
                 throw CancellationError()
             } catch {

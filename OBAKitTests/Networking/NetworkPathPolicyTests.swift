@@ -30,6 +30,8 @@ struct NetworkPathPolicyTests {
         func getStopsForAgency(id: String, ifNoneMatch etag: String?, ifModifiedSince lastModified: String?) async throws -> StopsForAgencyResult {
             .stops([], etag: nil, lastModified: nil)
         }
+
+        func getRoutesForAgency(id: String) async throws -> [Route] { [] }
     }
 
     private func makeAPIService(dataLoader: URLDataLoader) -> RESTAPIService {
