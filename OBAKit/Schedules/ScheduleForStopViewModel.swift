@@ -251,12 +251,7 @@ class ScheduleForStopViewModel {
     func formatRowTime(for departure: ScheduledDeparture) -> String {
         let formattedTime = formatTime(departure.time)
         guard departure.isArrivalOnly else { return formattedTime }
-        let format = OBALoc(
-            "stop_schedule_view.arrives_at_fmt",
-            value: "Arrives %@",
-            comment: "Formatted arrival time shown in the stop schedule for arrival-only trips where boarding is not available. %@ is the formatted time, e.g. 'Arrives 8:15 AM'."
-        )
-        return String(format: format, formattedTime)
+        return ScheduleStrings.arrives(at: formattedTime)
     }
 
     private func loadSchedule(

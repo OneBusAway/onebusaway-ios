@@ -24,7 +24,7 @@ struct AccessibilityTimetable: View {
         .id(viewModel.formattersTimeZoneGeneration)
     }
 
-    private func accessibilityTripRow(times: [Date?]) -> some View {
+    private func accessibilityTripRow(times: [ScheduleForRouteViewModel.TimetableCell?]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(zip(viewModel.stopNames, times).enumerated()), id: \.offset) { index, pair in
                 let (stopName, time) = pair
@@ -36,7 +36,7 @@ struct AccessibilityTimetable: View {
                         Text(stopName)
                             .font(.body)
                         Spacer()
-                        Text(viewModel.formatTimeAccessible(time))
+                        Text(viewModel.cellLabel(time, accessible: true))
                             .font(.body)
                             .foregroundStyle(.secondary)
                     }
