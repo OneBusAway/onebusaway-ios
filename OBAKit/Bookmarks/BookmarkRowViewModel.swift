@@ -73,11 +73,13 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
     /// failure to the error alert.
     let fetchFailed: Bool
 
-    /// Whether only the clock changes the row until the next good fetch:
-    /// offline, a refresh brings back the same saved departures, and after a
-    /// failed one a stop bookmark's row keeps its last ones. Either way, the
-    /// view redraws itself as the minutes count down.
-    var redrawsWithClock: Bool { savedArrivalsDate != nil || fetchFailed }
+    /// Whether the row needs a periodic clock tick to keep countdowns current:
+    /// any row showing departures (even online, when a refresh brings back equal
+    /// schedule data and `sections` doesn't change), offline saved arrivals, or
+    /// a failed whole-stop fetch.
+    var redrawsWithClock: Bool {
+        !arrivalDepartures.isEmpty || !scheduledDepartures.isEmpty || savedArrivalsDate != nil || fetchFailed
+    }
 
     /// When the departures shown were saved, if the device couldn't reach the
     /// server and saved ones stand in for live data; `nil` while they're live.

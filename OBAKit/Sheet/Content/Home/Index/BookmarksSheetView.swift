@@ -25,7 +25,7 @@ import OBAKitCore
 struct BookmarksSheetView: View {
     let application: Application
 
-    @StateObject private var viewModel: BookmarksViewModel
+    @StateObject private var viewModelOwner: ViewModelOwner<BookmarksViewModel>
     @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isHomeSheetTab) private var isHomeSheetTab
@@ -70,8 +70,10 @@ struct BookmarksSheetView: View {
         self.application = application
         self.actions = BookmarkActions(application: application)
         _feedback = StateObject(wrappedValue: DataLoadFeedbackGenerator(application: application))
-        _viewModel = StateObject(wrappedValue: BookmarksViewModel(application: application))
+        _viewModelOwner = StateObject(wrappedValue: ViewModelOwner(BookmarksViewModel(application: application)))
     }
+
+    private var viewModel: BookmarksViewModel { viewModelOwner.viewModel }
 
     /// Builds the handler the list is driven by. Static and fully injected so
     /// the wiring is assertable without a `UIHostingController`.
@@ -195,9 +197,14 @@ struct BookmarksSheetView: View {
         // Fresh arrivals for running Live Activities, as the tab pushes them. The
         // home sheet only loads the bookmarks it previews, so an activity for any
         // other bookmark gets its content from here.
-        .onReceive(viewModel.didUpdate) { _ in
-            BookmarkActions.updateRunningLiveActivities(application: application) { [viewModel] bookmark in
-                viewModel.arrivalDepartures(for: bookmark)
+        .task {
+            let model = viewModel
+            let updates = model.arrivalUpdates()
+            for await _ in updates {
+                guard !Task.isCancelled else { break }
+                BookmarkActions.updateRunningLiveActivities(application: application) { bookmark in
+                    model.arrivalDepartures(for: bookmark)
+                }
             }
         }
         .onChange(of: coordinator.stackedRoutes.count) { previousCount, count in

@@ -54,4 +54,18 @@ final class WeakCaptureLifecycleTests: OBATestCase {
         #expect(weakController == nil)
         #expect(weakViewModel == nil)
     }
+
+    @Test func `BookmarksViewController and its model deallocate while observing sort order and arrivals`() async throws {
+        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        var controller: BookmarksViewController? = BookmarksViewController(application: app)
+        weak let weakController = controller
+        weak let weakViewModel = controller?.viewModel
+        controller?.loadViewIfNeeded()
+        #expect(weakViewModel != nil)
+
+        controller = nil
+        await drainMainActor()
+        #expect(weakController == nil)
+        #expect(weakViewModel == nil)
+    }
 }
