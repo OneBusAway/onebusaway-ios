@@ -22,9 +22,9 @@ final class RegionRouteSyncTests {
         repository = StopCacheRepository(database: try StopCacheDatabase(inMemory: true))
     }
 
-    private func makeService() -> RegionStopSyncService {
+    private func makeService(networkPathPolicy: NetworkPathPolicy? = nil) -> RegionStopSyncService {
         let clock = clock
-        return RegionStopSyncService(repository: repository, appVersion: "26.5", now: { clock.value })
+        return RegionStopSyncService(repository: repository, appVersion: "26.5", now: { clock.value }, networkPathPolicy: networkPathPolicy)
     }
 
     private func routes(_ ids: RouteID...) throws -> Result<[Route], any Error> {
@@ -94,6 +94,27 @@ final class RegionRouteSyncTests {
         #expect(await service.sync(regionID: 1, using: answering))
         #expect(cachedRouteIDs == ["1_44", "2_7"])
         #expect(try repository.syncState(regionId: 1)?.outcome == .unsupported)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `Low Data Mode turned on partway leaves the rest of the routes for later`() async throws {
+        let fetcher = FakeStopsForAgencyFetcher(
+            agencyIDs: ["1", "2"],
+            answers: noEndpoint,
+            routes: ["1": try routes("1_44"), "2": try routes("2_7")]
+        )
+        await fetcher.holdRoutes(agency: "1")
+        let policy = NetworkPathPolicy()
+        let service = makeService(networkPathPolicy: policy)
+        let sync = Task { await service.sync(regionID: 1, using: fetcher) }
+
+        await fetcher.waitUntilHolding()
+        policy.updateConstraints(NetworkPathConstraints(isConstrained: true))
+        await fetcher.release()
+
+        #expect(await sync.value)
+        #expect(cachedRouteIDs == ["1_44"])
+        #expect(try repository.syncState(regionId: 1)?.outcome == .failed)
+        #expect(await fetcher.calls.last == "routes 1")
     }
 
     @Test func `A server that lists no routes either reports nothing written`() async throws {

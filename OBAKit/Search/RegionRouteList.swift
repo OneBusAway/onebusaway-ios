@@ -23,17 +23,24 @@ final class RegionRouteList {
 
     private var items: [Item] = []
     private var regionID: Int?
+    private var syncCount = 0
     private var loadTask: Task<Void, Never>?
 
     /// Runs off the main actor. This exists for tests, which replace it to hold a load.
     var readItems: @Sendable (StopCacheRepository, Int) -> [Item] = { RegionRouteList.items(in: $0, regionID: $1) }
 
     /// Loads `regionID`'s routes, unless they are loaded or on their way, then calls
-    /// `onLoad`. Another region's routes go at once.
-    func load(regionID: Int, from cache: StopCacheRepository?, onLoad: @escaping @MainActor () -> Void) {
-        guard regionID != self.regionID else { return }
-        reset()
+    /// `onLoad`. Another region's routes go at once. Once `syncCount` shows that the
+    /// region has synced, they load again, and the old ones stay until then.
+    func load(regionID: Int, syncCount: Int, from cache: StopCacheRepository?, onLoad: @escaping @MainActor () -> Void) {
+        guard regionID != self.regionID || syncCount != self.syncCount else { return }
+        if regionID == self.regionID {
+            loadTask?.cancel()
+        } else {
+            reset()
+        }
         self.regionID = regionID
+        self.syncCount = syncCount
         guard let cache else { return }
 
         let readItems = readItems

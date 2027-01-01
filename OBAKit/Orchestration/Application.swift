@@ -175,6 +175,10 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// See `startStopSpotlightIndexing()`. Internal so a test can install one.
     var stopSpotlightIndexer: StopSpotlightIndexer?
 
+    /// How many syncs have written the current region's stops or routes since
+    /// launch. Search reads its routes again once this changes.
+    private(set) var regionSyncCount = 0
+
     /// See `startRouteSpotlightIndexing()`. Internal so a test can install one.
     var routeSpotlightIndexer: RouteSpotlightIndexer?
 
@@ -963,6 +967,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// rebuilt the index.
     public override func regionStopSyncWroteStops(regionID: Int) {
         guard regionID == currentRegion?.regionIdentifier else { return }
+        regionSyncCount += 1
         stopSpotlightIndexer?.indexOrReplace()
         routeSpotlightIndexer?.indexOrReplace()
     }

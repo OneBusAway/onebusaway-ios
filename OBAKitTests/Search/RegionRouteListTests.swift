@@ -48,8 +48,8 @@ final class RegionRouteListTests: OBATestCase {
         }
     }
 
-    private func load(_ regionID: Int) {
-        list.load(regionID: regionID, from: cache) { [weak self] in self?.loads += 1 }
+    private func load(_ regionID: Int, syncCount: Int = 0) {
+        list.load(regionID: regionID, syncCount: syncCount, from: cache) { [weak self] in self?.loads += 1 }
     }
 
     private var found: [RouteID] {
@@ -73,6 +73,22 @@ final class RegionRouteListTests: OBATestCase {
         load(1)
         await poll(until: { self.loads == 2 }, "The routes weren't read again")
         #expect(reads.regionIDs.withLock { $0 } == [1, 1])
+    }
+
+    /// A rider can search before the first sync is done.
+    @Test func `A sync has the routes read again, and the old ones stay until then`() async throws {
+        let old = try item("1_1", "11")
+        let new = try item("1_2", "12")
+        let hasSynced = Mutex(false)
+        list.readItems = { _, _ in hasSynced.withLock { $0 } ? [old, new] : [old] }
+        load(1)
+        await poll(until: { self.loads == 1 }, "The routes never loaded")
+
+        hasSynced.withLock { $0 = true }
+        load(1, syncCount: 1)
+        #expect(found == ["1_1"])
+        await poll(until: { self.loads == 2 }, "The synced routes never loaded")
+        #expect(found == ["1_1", "1_2"])
     }
 
     @Test func `Changing regions replaces the routes`() async throws {

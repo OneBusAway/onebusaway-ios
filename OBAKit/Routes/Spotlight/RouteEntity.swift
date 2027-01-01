@@ -324,12 +324,12 @@ nonisolated enum RouteEntityMapping {
     /// A query of several words can also match word by word, so "44 ballard" finds
     /// the 44 that goes to Ballard. It then counts as found by name if any word was.
     static func match(_ query: String, _ entity: RouteEntity) -> Match? {
-        if let match = matchWhole(query, entity) { return match }
+        let whole = matchWhole(query, entity)
         let words = query.split(whereSeparator: \.isWhitespace)
-        guard words.count > 1 else { return nil }
+        guard whole != .name, words.count > 1 else { return whole }
         var result = Match.place
         for word in words {
-            guard let match = matchWhole(String(word), entity) else { return nil }
+            guard let match = matchWhole(String(word), entity) else { return whole }
             if match == .name { result = .name }
         }
         return result

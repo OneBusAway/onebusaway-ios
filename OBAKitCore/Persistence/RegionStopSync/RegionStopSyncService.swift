@@ -467,6 +467,11 @@ final class RegionStopSyncService: Sendable {
         var wroteAny = false
         for agencyID in agencyIDs {
             try Task.checkCancellation()
+            if networkPathPolicy?.currentConstraints.isConstrained == true {
+                Logger.info("Region stop sync: Low Data Mode is on, so the rest of region \(regionID)'s routes wait.")
+                failedAgencies += 1
+                break
+            }
             do {
                 let routes = try await fetcher.getRoutesForAgency(id: agencyID)
                 try Task.checkCancellation()

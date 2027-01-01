@@ -167,6 +167,15 @@ final class RouteEntityMappingTests: OBATestCase {
         #expect(RouteEntityMapping.match("44 fremont", entities[0]) == nil)
     }
 
+    /// Sound Transit's Link says "Link light rail" for where it goes, which holds the whole query.
+    @Test func `A route named by one of the words counts as found by name in either order`() {
+        let link = entity("40_1", shortName: "Link", summary: "Link light rail")
+
+        #expect(RouteEntityMapping.match("link light", link) == .name)
+        #expect(RouteEntityMapping.match("light link", link) == .name)
+        #expect(RouteEntityMapping.match("light rail", link) == .place)
+    }
+
     @Test func `Search returns at most twenty routes`() {
         let entities = (0..<25).map { entity("1_7\($0)", shortName: "7\($0)") }
 

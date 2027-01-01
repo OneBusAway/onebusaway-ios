@@ -285,7 +285,7 @@ class SearchInteractor: NSObject {
 
     private func loadRegionRoutes() {
         guard let regionID = application.currentRegion?.regionIdentifier else { return }
-        regionRoutes.load(regionID: regionID, from: application.stopCacheRepository) { [weak self] in
+        regionRoutes.load(regionID: regionID, syncCount: application.regionSyncCount, from: application.stopCacheRepository) { [weak self] in
             guard let self else { return }
             searchModeObjects(text: lastQuery, scope: lastScope)
         }

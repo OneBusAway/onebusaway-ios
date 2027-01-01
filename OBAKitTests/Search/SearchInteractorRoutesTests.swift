@@ -228,6 +228,28 @@ final class SearchInteractorRoutesTests: OBATestCase {
         #expect(interactor.sections.last?.content.count == 20)
     }
 
+    /// The bookmark was saved without the route's long name, so it can't match "ballard".
+    @Test func `A bookmarked or recent route that doesn't match itself is still found in the region`() async throws {
+        bookmark(try route("1_44", "44"))
+        store.addRecentRoute(try route("1_40", "40"))
+        try cache([try route("1_44", "44", longName: "Ballard - Montlake"), try route("1_40", "40", longName: "Northgate - Ballard")])
+
+        interactor.searchModeObjects(text: "ballard", scope: .routes)
+        await waitForRegionRoutes()
+        #expect(listed.dropFirst() == ["regionRoutes: 40, 44"])
+    }
+
+    @Test func `Routes that a sync adds are found without clearing the search`() async throws {
+        try cache([try route("1_44", "44")])
+        interactor.searchModeObjects(text: "4", scope: .routes)
+        await waitForRegionRoutes()
+
+        try cache([try route("1_44", "44"), try route("1_45", "45")])
+        application.regionStopSyncWroteStops(regionID: 1)
+        interactor.searchModeObjects(text: "4", scope: .routes)
+        await poll(until: { self.listed.last == "regionRoutes: 44, 45" }, "The synced route never came")
+    }
+
     @Test func `One of the region's routes asks for that route`() async throws {
         try cache([try route("1_44", "44", longName: "Ballard - Montlake")])
         interactor.searchModeObjects(text: "44 ballard", scope: .routes)

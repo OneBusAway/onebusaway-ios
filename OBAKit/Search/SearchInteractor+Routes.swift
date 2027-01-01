@@ -30,16 +30,20 @@ extension SearchInteractor {
         guard let region = application.currentRegion else { return [] }
         let regionID = region.regionIdentifier
 
-        let bookmarked = application.savedRoutes.routes.map(\.route)
-        let bookmarkedIDs = Set(bookmarked.map(\.id))
-        let recent = application.userDataStore.recentRoutes(in: region).filter { !bookmarkedIDs.contains($0.id) }
+        // Each of these keeps its own copy of a route, which can lack what the query
+        // names, so only a copy that's listed keeps the others out.
+        let bookmarked = matching(searchText, in: application.savedRoutes.routes.map(\.route), regionID: regionID)
+        var listedIDs = Set(bookmarked.map(\.id))
+        let recent = matching(searchText, in: application.userDataStore.recentRoutes(in: region), regionID: regionID)
+            .filter { !listedIDs.contains($0.id) }
+        listedIDs.formUnion(recent.map(\.id))
         let others = searchText.isEmpty ? [] : regionRoutes.routes(
             matching: searchText,
-            excluding: bookmarkedIDs.union(recent.map(\.id)),
+            excluding: listedIDs,
             limit: scope == .routes ? RouteEntityMapping.searchResultLimit : Self.regionRouteLimit
         )
 
-        var recentRows = routeRows(matching(searchText, in: recent, regionID: regionID), regionID: regionID)
+        var recentRows = routeRows(recent, regionID: regionID)
         // Not below a search's matches, where it would seem to clear only those.
         if searchText.isEmpty, !recentRows.isEmpty {
             recentRows.append(clearRecentRoutesRow())
@@ -49,7 +53,7 @@ extension SearchInteractor {
             SearchListSection(
                 id: .bookmarkedRoutes,
                 title: OBALoc("search_controller.bookmarked_routes.header", value: "Bookmarked Routes", comment: "Header of the search list section holding the transit routes the rider bookmarked."),
-                content: routeRows(matching(searchText, in: bookmarked, regionID: regionID), regionID: regionID)
+                content: routeRows(bookmarked, regionID: regionID)
             ),
             SearchListSection(
                 id: .recentRoutes,
