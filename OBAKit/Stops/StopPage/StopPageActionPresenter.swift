@@ -808,7 +808,7 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
         // be stored, or it fires without the app knowing it exists and the
         // rider can never cancel it.
         guard let flow = alarmFlow, let viewModel = flow.viewModel else {
-            application.userDataStore.add(alarm: alarm)
+            AlarmBuilder.store(alarm, replacingEarlierIn: application)
             showAlarmCreated()
             return
         }
