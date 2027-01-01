@@ -18,9 +18,9 @@ These model properties changed from `T!` to `T?`. They are `nil` when the server
 
 `Bookmark(name:regionIdentifier:arrivalDeparture:destinationStop:dateCreated:)` is now failable. It returns `nil` when the departure's stop can't be resolved.
 
-`UserDataStore` now includes `SavedRoutesStoreProtocol`. A store of your own needs `savedRoutes`, `add(savedRoute:)` and `delete(savedRoute:)`, and must post `.savedRoutesDidChange` after each change.
+`UserDataStore` now includes `SavedRoutesStoreProtocol`. A store of your own needs `savedRoutes`, `add(savedRoute:)`, `delete(savedRoute:)` and `deleteSavedRoutes(inRegion:)`, and must post `.savedRoutesDidChange` after each change.
 
-`UserDataStore` now includes `RecentRoutesStoreProtocol`. A store of your own needs `recentRoutes`, `recentRoutes(in:)`, `addRecentRoute(_:)`, `deleteAllRecentRoutes()` and `maximumRecentRoutesCount`.
+`UserDataStore` now includes `RecentRoutesStoreProtocol`. A store of your own needs `recentRoutes`, `recentRoutes(in:)`, `addRecentRoute(_:)`, `deleteAllRecentRoutes()`, `deleteRecentRoutes(inRegion:)` and `maximumRecentRoutesCount`.
 
 `ErrorReport.Cause` has a new case, `routeNotFound`, so an exhaustive `switch` over it needs one more branch.
 

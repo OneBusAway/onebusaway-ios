@@ -97,6 +97,19 @@ public struct OBABackupArchive: Codable, Sendable {
         self.savedRoutes = savedRoutes
     }
 
+    /// Leaves out a saved route that can't be read, as `UserDataStore` does, rather
+    /// than refusing the rider's whole backup for it.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        exportedAt = try container.decode(Date.self, forKey: .exportedAt)
+        appVersion = try container.decodeIfPresent(String.self, forKey: .appVersion)
+        bookmarkGroups = try container.decode([BookmarkGroup].self, forKey: .bookmarkGroups)
+        bookmarks = try container.decode([Bookmark].self, forKey: .bookmarks)
+        customRegions = try container.decode([Region].self, forKey: .customRegions)
+        savedRoutes = try container.decodeIfPresent([ReadableElement<SavedRoute>].self, forKey: .savedRoutes)?.compactMap(\.element)
+    }
+
     /// Exports current user bookmarks, groups, saved routes, and custom regions into a validated archive.
     public static func export(
         from userDataStore: UserDataStore,

@@ -908,6 +908,12 @@ public class Application: CoreApplication, PushServiceDelegate {
         for key in userDefaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
             userDefaults.removeObject(forKey: key)
         }
+
+        // A custom region can share its identifier with one from the server, whose
+        // routes stay.
+        guard !service.allRegions.contains(where: { $0.regionIdentifier == identifier }) else { return }
+        userDataStore.deleteSavedRoutes(inRegion: identifier)
+        userDataStore.deleteRecentRoutes(inRegion: identifier)
     }
 
     public override func regionsService(_ service: RegionsService, willUpdateToRegion region: Region) {
