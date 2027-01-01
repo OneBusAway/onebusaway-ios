@@ -100,9 +100,16 @@ extension APIService {
         using decoder: DataDecoder,
         cachePolicy: URLRequest.CachePolicy,
         timeoutPolicy: RequestTimeoutPolicy = .interactive,
-        allowsRetries: Bool = true
+        allowsRetries: Bool = true,
+        allowsConstrainedNetworkAccess: Bool = true
     ) async throws -> (decoded: T, result: APIDataResponse) {
-        let result = try await self.getDataWithRequestStart(for: url, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy, allowsRetries: allowsRetries)
+        let result = try await self.getDataWithRequestStart(
+            for: url,
+            cachePolicy: cachePolicy,
+            timeoutPolicy: timeoutPolicy,
+            allowsRetries: allowsRetries,
+            allowsConstrainedNetworkAccess: allowsConstrainedNetworkAccess
+        )
         let decoded = try decode(decodeAs, from: result.data, response: result.response, url: url, using: decoder)
         return (decoded, result)
     }
@@ -145,9 +152,17 @@ extension APIService {
         decodeRESTAPIResponseAs decodeType: T.Type,
         using decoder: DataDecoder,
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
-        timeoutPolicy: RequestTimeoutPolicy = .interactive
+        timeoutPolicy: RequestTimeoutPolicy = .interactive,
+        allowsConstrainedNetworkAccess: Bool = true
     ) async throws -> RESTAPIResponse<T> {
-        let result = try await getDataAndResponse(for: url, decodeAs: RESTAPIResponse<T>.self, using: decoder, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
+        let result = try await getDataAndResponse(
+            for: url,
+            decodeAs: RESTAPIResponse<T>.self,
+            using: decoder,
+            cachePolicy: cachePolicy,
+            timeoutPolicy: timeoutPolicy,
+            allowsConstrainedNetworkAccess: allowsConstrainedNetworkAccess
+        )
         return stampServerClock(on: result.decoded, from: result.result.response, requestStartedAt: result.result.requestStartedAt)
             .withFeedStatus(from: result.result.response)
     }

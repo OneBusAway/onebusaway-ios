@@ -117,6 +117,22 @@ final class RegionRouteSyncTests {
         #expect(await fetcher.calls.last == "routes 1")
     }
 
+    /// The request never leaves the device, and the next agency would be refused the same way.
+    @Test func `A route request that Low Data Mode refuses ends the sync until later`() async throws {
+        let constrained = URLError(.notConnectedToInternet, userInfo: [NSURLErrorNetworkUnavailableReasonKey: URLError.NetworkUnavailableReason.constrained.rawValue])
+        let fetcher = FakeStopsForAgencyFetcher(
+            agencyIDs: ["1", "2", "3"],
+            answers: noEndpoint,
+            routes: ["1": try routes("1_44"), "2": .failure(constrained), "3": try routes("3_510")]
+        )
+
+        #expect(await makeService().sync(regionID: 1, using: fetcher))
+
+        #expect(cachedRouteIDs == ["1_44"])
+        #expect(try repository.syncState(regionId: 1)?.outcome == .failed)
+        #expect(await fetcher.calls.last == "routes 2")
+    }
+
     @Test func `A server that lists no routes either reports nothing written`() async throws {
         let fetcher = FakeStopsForAgencyFetcher(agencyIDs: ["1"], answers: noEndpoint)
 

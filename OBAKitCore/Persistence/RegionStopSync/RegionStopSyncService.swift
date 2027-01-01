@@ -144,8 +144,15 @@ extension RESTAPIService: StopsForAgencyFetching {
         try await getAgenciesWithCoverage().list.map(\.agencyID)
     }
 
+    /// `getRoutesForAgency(agencyID:)` for a sync, which the rider didn't ask for:
+    /// like the stops, its routes don't download on Low Data Mode.
     nonisolated func getRoutesForAgency(id: String) async throws -> [Route] {
-        try await getRoutesForAgency(agencyID: id).list
+        try await getData(
+            for: urlBuilder.getRoutesForAgency(id: id),
+            decodeRESTAPIResponseAs: [Route].self,
+            using: decoder,
+            allowsConstrainedNetworkAccess: false
+        ).list
     }
 }
 
@@ -480,8 +487,13 @@ final class RegionStopSyncService: Sendable {
             } catch {
                 // URLSession reports a cancelled request as URLError.cancelled.
                 if Task.isCancelled { throw CancellationError() }
-                Logger.warn("Region stop sync: the routes of agency \(agencyID) in region \(regionID) failed: \(error)")
                 failedAgencies += 1
+                if (error as? URLError)?.networkUnavailableReason == .constrained {
+                    // Low Data Mode refuses every agency alike; the retry comes later.
+                    Logger.info("Region stop sync: Low Data Mode refused the routes of agency \(agencyID), so the rest of region \(regionID)'s wait.")
+                    break
+                }
+                Logger.warn("Region stop sync: the routes of agency \(agencyID) in region \(regionID) failed: \(error)")
             }
         }
 

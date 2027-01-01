@@ -110,6 +110,23 @@ final class RESTAPIServiceExtendedOperationsTests: OBATestCase {
         #expect(Set(response.list.map { $0.agency?.name }) == ["Sound Transit"])
     }
 
+    /// A region sync runs on its own. Opening an agency's routes is the rider's choice.
+    @Test func `Only a region sync's route requests refuse Low Data Mode`() async throws {
+        let allowed = SendableBox<Bool?>(nil)
+        dataLoader.mock(data: Fixtures.loadData(file: "routes_for_agency_40.json")) { request in
+            guard request.url?.path.hasSuffix("/api/where/routes-for-agency/40.json") ?? false else { return false }
+            allowed.value = request.allowsConstrainedNetworkAccess
+            return true
+        }
+
+        let synced = try await restService.getRoutesForAgency(id: "40")
+        #expect(synced.count == 10)
+        #expect(allowed.value == false)
+
+        _ = try await restService.getRoutesForAgency(agencyID: "40")
+        #expect(allowed.value == true)
+    }
+
     // MARK: - getScheduleForStop with Date
 
     @Test func `getScheduleForStop includes formatted date in request query`() async throws {
