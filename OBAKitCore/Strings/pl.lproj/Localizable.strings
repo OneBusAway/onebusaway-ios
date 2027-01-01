@@ -947,3 +947,12 @@
 "bearing_formatter.nearest_stop_fmt" = "Najbliższy przystanek: %@";
 "bearing_formatter.nearby_stops_count_fmt" = "%d pobliskich przystanków";
 "bearing_formatter.routes_count_fmt" = "%d linii";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "Następny odjazd";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "Pokazuje najbliższy odjazd dla Twojej pierwszej ulubionej zakładki.";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "Następny przystanek";
