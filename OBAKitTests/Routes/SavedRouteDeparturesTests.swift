@@ -141,10 +141,21 @@ final class SavedRouteDeparturesTests: SavedRouteTestCase {
         nonisolated func dataLoaderDidUpdate(_ dataLoader: BookmarkDataLoader) {}
     }
 
-    private var now = Date()
+    /// Held on its own because a load can outlive the test that started it, and
+    /// still asks for the time when its answer comes.
+    private let time = SendableBox(Date())
+    private var now: Date {
+        get { time.value }
+        set { time.value = newValue }
+    }
+
     private let policy = NetworkPathPolicy()
     private let bookmarkDelegate = Delegate()
     private var departures: SavedRouteDepartures!
+
+    isolated deinit {
+        departures?.stop()
+    }
 
     // MARK: - Helpers
 
@@ -156,7 +167,7 @@ final class SavedRouteDeparturesTests: SavedRouteTestCase {
             bookmarkLoader: BookmarkDataLoader(application: application, delegate: bookmarkDelegate, autoRefreshes: false),
             networkPathPolicy: policy,
             clock: clock,
-            now: { [unowned self] in now }
+            now: { [time] in time.value }
         )
     }
 
