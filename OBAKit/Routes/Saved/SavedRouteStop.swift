@@ -49,10 +49,9 @@ struct SavedRouteStop: Identifiable {
             .sorted { $0.id < $1.id }
     }
 
-    /// Everyone gets off at the last stop. A loop's stops are listed once each,
-    /// so there the last one in the list isn't where it ends.
+    /// Everyone gets off at the last stop.
     private static func boardingStops(of direction: StopsForRoute.Direction) -> [Stop] {
-        direction.revisitedStopIDs.isEmpty ? direction.stops.dropLast() : direction.stops
+        direction.stops.filter { $0.id != direction.terminalStopID }
     }
 
     private static func nearest(
