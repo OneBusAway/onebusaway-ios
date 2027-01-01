@@ -179,6 +179,55 @@ final class BookmarksListViewTests: OBATestCase {
         #expect(BookmarksViewModel(application: app).isCollapsed(sectionID: BookmarksViewModel.savedRoutesSectionID))
     }
 
+    // MARK: - Observation Redraw Tracking
+
+    /// `BookmarksListView` reads `sections` and `collapsedSectionIDs`, not `isLoading`
+    /// or `sortByGroup`. A refresh whose `sections` don't change must not trigger a
+    /// redraw, while collapsing a section or mutating bookmarks still must.
+    @Test func `Unchanged refresh does not redraw the list while collapse and bookmark edits do`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        // Terminal 404 settles the bookmark with `hasLoadedArrivalData = true` and
+        // empty departures, so a repeat refresh cycles `isLoading` and emits
+        // `arrivalUpdates()` while leaving `sections` equal.
+        dataLoader.mock(data: Data(), statusCode: 404) {
+            $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false
+        }
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        let app = buildApplication(queue: queue, dataLoader: dataLoader)
+
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
+        let bookmark = try #require(Bookmark(
+            name: "Route 49",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            arrivalDeparture: arrivalDep
+        ))
+        app.userDataStore.add(bookmark, to: nil)
+
+        let viewModel = BookmarksViewModel(application: app)
+        await viewModel.refreshAndWait()
+        try #require(viewModel.sections.first?.rows.count == 1)
+
+        let view = BookmarksListView(viewModel: viewModel, navigation: makeNavigationHandler())
+        let redraws = ObservedChangeCounter { _ = view.body }
+
+        // A repeat refresh cycles `isLoading` and sends `arrivalUpdates()`, but
+        // `sections` is equal so the list must not redraw.
+        await viewModel.refreshAndWait()
+        #expect(redraws.count == 0)
+
+        viewModel.toggleSectionCollapsed("unknown_group")
+        #expect(redraws.count == 1)
+
+        BookmarkActions(application: app).togglePin(for: bookmark)
+        #expect(redraws.count == 2)
+    }
+
     // MARK: - Navigation Handler Wiring
 
     @Test func `BookmarksNavigationHandler forwards bookmark actions and refresh`() async throws {

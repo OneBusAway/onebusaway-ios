@@ -66,10 +66,9 @@ struct BookmarkCardView: View {
     }
 
     var body: some View {
-        if row.savedArrivalsDate != nil {
-            // Offline, a refresh brings back the same saved or timetable
-            // departures, so nothing else redraws the card as their minutes
-            // count down.
+        if row.redrawsWithClock {
+            // Online refreshes can return equal schedule data, and offline cards
+            // keep saved departures; tick on the clock so countdowns stay current.
             TimelineView(.periodic(from: .now, by: 15)) { _ in
                 card
             }
@@ -454,8 +453,9 @@ struct StopBookmarkRow: View {
 
     var body: some View {
         if row.redrawsWithClock {
-            // Offline, or after a failed refresh, nothing else redraws the
-            // row as the minutes count down.
+            // Online refreshes can return equal schedule data, and offline or
+            // failed rows keep prior departures; tick on the clock so countdowns
+            // stay current.
             TimelineView(.periodic(from: .now, by: 15)) { _ in
                 content
             }

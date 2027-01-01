@@ -342,7 +342,7 @@ final class MapSelectionCoordinator {
             coordinate: feature.coordinate,
             fallbackTitle: feature.title,
             requestEntry: (id: requestID, request: request)
-        ) {
+        ) { [weak self] in
             try await withTaskCancellationHandler {
                 try await request.mapItem
             } onCancel: {

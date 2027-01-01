@@ -78,6 +78,7 @@ class MapFloatingPanelController: VisualEffectViewController,
 
     // isolated: the body touches main-actor state (delegate lists).
     isolated deinit {
+        tripPlannerTipPresenter.stop()
         resetFudgeFactorWorkItem?.cancel()
         searchTask?.cancel()
         mapRegionManager.removeDelegate(self)
@@ -235,7 +236,12 @@ class MapFloatingPanelController: VisualEffectViewController,
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
 
-        tripPlannerTipPresenter.showIfNeeded(in: self, sourceItem: searchBar, sourceRect: searchBar.bounds, animated: animated)
+        tripPlannerTipPresenter.showIfNeeded(
+            in: self,
+            sourceItem: { [weak self] in self?.searchBar },
+            sourceRect: { [weak self] in self?.searchBar.bounds },
+            animated: animated
+        )
     }
 
     override func viewWillDisappear(_ animated: Bool) {

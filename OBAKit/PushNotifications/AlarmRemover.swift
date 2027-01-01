@@ -27,7 +27,7 @@ extension Notification.Name {
 /// longer stop.
 @MainActor
 struct AlarmRemover {
-    static let alarmURLKey = "alarmURL"
+    nonisolated static let alarmURLKey = "alarmURL"
 
     let obacoService: ObacoAPIService?
     /// A service for the alarm's own region, used when the current region has no
