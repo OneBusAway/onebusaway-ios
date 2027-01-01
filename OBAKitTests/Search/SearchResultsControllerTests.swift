@@ -375,7 +375,7 @@ final class SearchResultsControllerTests: OBATestCase {
 
     @Test(.timeLimit(.minutes(1)))
     func `Closing controller cancels in-flight vehicle lookup before response lands`() async throws {
-        let loader = GatedVehicleMockDataLoader(testName: name)
+        let loader = PathGatedMockDataLoader(testName: name, gating: "/api/where/vehicle/", gateInitially: true)
         defer { loader.gate.release() }
         loader.mock(data: Fixtures.loadData(file: "api_where_vehicle_1_4351.json")) { request in
             request.url?.path.hasSuffix("/api/where/vehicle/1_4351.json") ?? false
@@ -397,7 +397,6 @@ final class SearchResultsControllerTests: OBATestCase {
 
         loader.gate.release()
         await task.value
-        try await Task.sleep(for: .milliseconds(50))
 
         #expect(application.mapRegionManager.searchResponse == nil)
         #expect(!isLoading(try #require(rows(controller).first)))
@@ -408,7 +407,7 @@ final class SearchResultsControllerTests: OBATestCase {
 
     @Test(.timeLimit(.minutes(1)))
     func `Tapping another search result cancels in-flight vehicle lookup and preserves selection`() async throws {
-        let loader = GatedVehicleMockDataLoader(testName: name)
+        let loader = PathGatedMockDataLoader(testName: name, gating: "/api/where/vehicle/", gateInitially: true)
         defer { loader.gate.release() }
         loader.mock(data: Fixtures.loadData(file: "api_where_vehicle_1_4351.json")) { request in
             request.url?.path.hasSuffix("/api/where/vehicle/1_4351.json") ?? false
@@ -433,80 +432,11 @@ final class SearchResultsControllerTests: OBATestCase {
 
         loader.gate.release()
         await task.value
-        try await Task.sleep(for: .milliseconds(50))
 
         let finalResult = try #require(application.mapRegionManager.searchResponse?.results.first)
         #expect(!(finalResult is VehicleStatus))
         #expect(!isLoading(try #require(rows(controller).first)))
         #expect(analytics.reportedErrors.isEmpty)
         #expect(delegate.dismissed == [controller])
-    }
-}
-
-private nonisolated final class VehicleLookupGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entered = false
-    private var released = false
-    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
-    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
-
-    func enterAndWait() async {
-        let toResume: [CheckedContinuation<Void, Never>] = lock.withLock {
-            entered = true
-            let waiters = enteredWaiters
-            enteredWaiters.removeAll()
-            return waiters
-        }
-        for waiter in toResume {
-            waiter.resume()
-        }
-
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let shouldResume = lock.withLock { () -> Bool in
-                if released { return true }
-                releaseWaiters.append(continuation)
-                return false
-            }
-            if shouldResume {
-                continuation.resume()
-            }
-        }
-    }
-
-    func waitUntilEntered() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let shouldResume = lock.withLock { () -> Bool in
-                if entered { return true }
-                enteredWaiters.append(continuation)
-                return false
-            }
-            if shouldResume {
-                continuation.resume()
-            }
-        }
-    }
-
-    func release() {
-        let toResume: [CheckedContinuation<Void, Never>] = lock.withLock {
-            released = true
-            let waiters = releaseWaiters
-            releaseWaiters.removeAll()
-            return waiters
-        }
-        for waiter in toResume {
-            waiter.resume()
-        }
-    }
-}
-
-private nonisolated final class GatedVehicleMockDataLoader: MockDataLoader, @unchecked Sendable {
-    let gate = VehicleLookupGate()
-
-    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        let result = try await super.data(for: request)
-        if request.url?.path.contains("/api/where/vehicle/") == true {
-            await gate.enterAndWait()
-        }
-        return result
     }
 }
