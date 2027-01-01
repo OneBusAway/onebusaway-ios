@@ -1108,4 +1108,49 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(serviceSummary.title == "Detour on 3rd Ave")
         #expect(serviceSummary.body == nil)
     }
+
+    @Test func `Duplicate alert IDs keep highest severity regardless of feed order`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let window = (start: now.addingTimeInterval(-600), end: now.addingTimeInterval(600))
+        let agencies = try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
+        let agency1 = try #require(agencies.first { $0.agencyID == "1" })
+        let agency40 = try #require(agencies.first { $0.agencyID == "40" })
+        let agency1Bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let agency40Bookmark = makeBookmark(stopID: "40_200", routeID: "40_550")
+
+        let infoAlert = try makeAgencyAlert(
+            id: "42",
+            agencyID: "1",
+            agency: agency1,
+            routeIDs: ["40"],
+            severity: .info,
+            title: "Minor elevator notice",
+            periods: [window]
+        )
+        let severeAlert = try makeAgencyAlert(
+            id: "42",
+            agencyID: "40",
+            agency: agency40,
+            routeIDs: ["550"],
+            severity: .severe,
+            title: "Major corridor closure",
+            periods: [window]
+        )
+
+        let infoFirst = WatchServiceAlert.compactSummaries(
+            from: [infoAlert, severeAlert],
+            matching: [agency1Bookmark, agency40Bookmark],
+            now: now
+        )
+        let severeFirst = WatchServiceAlert.compactSummaries(
+            from: [severeAlert, infoAlert],
+            matching: [agency1Bookmark, agency40Bookmark],
+            now: now
+        )
+
+        #expect(infoFirst.count == 1)
+        #expect(infoFirst.first?.severity == .severe)
+        #expect(infoFirst.first?.title == "Major corridor closure")
+        #expect(severeFirst == infoFirst)
+    }
 }
