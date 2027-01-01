@@ -87,7 +87,7 @@ extension Sequence where Element == ArrivalDeparture {
     /// (the `id` property includes `arrivalDepartureStatus`) but display nearly identically to the
     /// user, causing confusing duplicate rows.
     ///
-    /// This method groups entries by `(tripID, stopID, routeID)` and keeps a slot per
+    /// This method groups entries by `(tripID, stopID, routeID, serviceDate)` and keeps a slot per
     /// distinct visit. A slot remembers the non-zero sequence it started with and whether
     /// it already holds a terminal (`stopSequence == 0`) entry, so duplicate reports for
     /// one visit merge while different non-zero sequences stay separate. A slot pairs
@@ -97,8 +97,8 @@ extension Sequence where Element == ArrivalDeparture {
     /// 2. If both or neither have real-time data, prefer the **departure** (pick-up), since that's
     ///    the more actionable information for a rider waiting at the stop.
     ///
-    /// - Important: This does **not** merge entries that differ by `tripID`, `stopID`, or `routeID`.
-    ///   Two entries for different trips, or for the same trip at different stops, are always preserved.
+    /// - Important: This does **not** merge entries that differ by `tripID`, `stopID`, `routeID`, or `serviceDate`.
+    ///   The same trip at the same stop on consecutive service days represents two distinct runs.
     ///
     /// - Returns: A filtered array with terminal duplicates removed, preserving the original order.
     public func filteringTerminalDuplicates() -> [ArrivalDeparture] {
