@@ -609,6 +609,37 @@ final class SavedRouteDeparturesTests: SavedRouteTestCase {
         await refresh.value
     }
 
+    /// The routes that waited for the nearest one ask for their times while it
+    /// still hasn't answered.
+    @Test func `A route that doesn't answer counts as one of the four requests`() async throws {
+        let (_, others) = try await startWithoutNearest(count: 9)
+        for n in 1...8 { server.hold("stop 1_w_\(n)", "stop 1_e_\(n)") }
+        await clock.waitForSleepers(count: 1)
+        clock.advance(bySeconds: 3)
+
+        await poll(until: { server.waiting.count >= 4 })
+        for _ in 0..<20 { await Task.yield() }
+        #expect(server.waiting.count == 4)
+
+        server.release()
+        await poll(until: { !departures.isLoading })
+        #expect(areLoaded(others))
+    }
+
+    @Test func `Stopping while routes wait for the nearest one doesn't leave them loading`() async throws {
+        let (_, others) = try await startWithoutNearest(count: 9)
+        await poll(until: { others.allSatisfy { content($0)?.statusText == "Loading..." } })
+
+        departures.stop()
+        #expect(others.allSatisfy { content($0) == nil })
+
+        server.release()
+        for _ in 0..<20 { await Task.yield() }
+        #expect(others.allSatisfy { content($0) == nil })
+        // The bookmark's own.
+        #expect(server.requests.filter { $0.hasPrefix("stop") } == ["stop 1_w2"])
+    }
+
     @Test func `Two routes at one stop share its request`() async throws {
         try build()
         let route44 = try save()

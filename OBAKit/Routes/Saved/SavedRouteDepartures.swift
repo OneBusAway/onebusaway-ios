@@ -109,6 +109,7 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
         isRunning = false
         isLoading = false
         lastRefreshFailed = false
+        unrankedRoutes = nil
         pollTask?.cancel()
         loadTask?.cancel()
     }
@@ -176,46 +177,72 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
         locationChanged()
     }
 
-    /// The stops of routes not looked up yet, then their departures. When there
-    /// may be more stops than `stopLimit`, the nearest routes come first instead
-    /// of the first to answer.
-    private func loadMissingRoutes(using apiService: RESTAPIService) async {
-        let missing = savedRoutes.routes.filter { savedRoutes.stopsForRoutes[$0.id] == nil }
-        guard !missing.isEmpty, savedRoutes.routes.count * SavedRouteStop.directionLimit > Self.stopLimit else {
-            return await load(missing, using: apiService)
-        }
-        unrankedRoutes = []
-        let wait = Task { [clock] in _ = try? await clock.sleep(for: Self.longestRankingWait) }
-        async let ranked: Void = loadUnrankedRoutes(after: wait, using: apiService)
-        await load(missing, using: apiService)
-        wait.cancel()
-        await ranked
+    /// What takes one of the turns in `loadMissingRoutes(using:)`. Neither case has
+    /// more than one request running.
+    private enum Turn {
+        /// A route's stops, then their departures.
+        case route(SavedRoute)
+        case departures(SavedRouteStop)
     }
 
-    private func loadUnrankedRoutes(after wait: Task<Void, Never>, using apiService: RESTAPIService) async {
-        await wait.value
-        guard !Task.isCancelled, let unranked = unrankedRoutes else { return }
+    /// The stops of routes not looked up yet, then their departures, in four turns
+    /// at a time. When there may be more stops than `stopLimit`, the nearest
+    /// routes come first instead of the first to answer.
+    private func loadMissingRoutes(using apiService: RESTAPIService) async {
+        let missing = savedRoutes.routes.filter { savedRoutes.stopsForRoutes[$0.id] == nil }
+        guard !missing.isEmpty else { return }
+
+        let needsRanking = savedRoutes.routes.count * SavedRouteStop.directionLimit > Self.stopLimit
+        if needsRanking { unrankedRoutes = [] }
+        let rankingWait = needsRanking ? Task { [clock] in _ = try? await clock.sleep(for: Self.longestRankingWait) } : nil
+
+        // Each child says whether it held a turn.
+        await withTaskGroup(of: Bool.self) { group in
+            var waiting = missing.map(Turn.route)[...]
+            var freeTurns = BookmarkDataLoader.savedStopLoadLimit
+            func fillTurns() {
+                while freeTurns > 0, let turn = waiting.popFirst() {
+                    freeTurns -= 1
+                    group.addTask { await self.take(turn, using: apiService); return true }
+                }
+            }
+
+            if let rankingWait {
+                group.addTask { await rankingWait.value; return false }
+            }
+            fillTurns()
+            for await heldTurn in group {
+                guard !Task.isCancelled else {
+                    rankingWait?.cancel()
+                    continue
+                }
+                if heldTurn {
+                    freeTurns += 1
+                } else {
+                    waiting = chooseUnrankedRoutes().map(Turn.departures) + waiting
+                }
+                fillTurns()
+                // Every route has answered, so there's nothing left to wait for.
+                if freeTurns == BookmarkDataLoader.savedStopLoadLimit { rankingWait?.cancel() }
+            }
+        }
+    }
+
+    private func take(_ turn: Turn, using apiService: RESTAPIService) async {
+        switch turn {
+        case .route(let savedRoute): await load(savedRoute, using: apiService)
+        case .departures(let stop): await loadDepartures(at: [stop], limit: 1, using: apiService)
+        }
+    }
+
+    /// Gives the routes that waited their stops, and returns those, nearest route first.
+    private func chooseUnrankedRoutes() -> [SavedRouteStop] {
+        guard let unranked = unrankedRoutes else { return [] }
         unrankedRoutes = nil
         let ranked = nearestFirst(savedRoutes.routes.filter { unranked.contains($0.id) })
         for route in ranked { choose(route.stops, for: route.savedRoute) }
         takeBookmarkDepartures()
-        let stops = ranked.flatMap { chosenStops[$0.savedRoute.id] ?? [] }
-        await loadDepartures(at: stops, limit: BookmarkDataLoader.savedStopLoadLimit, using: apiService)
-    }
-
-    /// At most four routes at a time, one request each.
-    private func load(_ missing: [SavedRoute], using apiService: RESTAPIService) async {
-        var waiting = missing[...]
-        await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<BookmarkDataLoader.savedStopLoadLimit {
-                guard let savedRoute = waiting.popFirst() else { break }
-                group.addTask { await self.load(savedRoute, using: apiService) }
-            }
-            for await _ in group {
-                guard !Task.isCancelled, let savedRoute = waiting.popFirst() else { continue }
-                group.addTask { await self.load(savedRoute, using: apiService) }
-            }
-        }
+        return ranked.flatMap { chosenStops[$0.savedRoute.id] ?? [] }
     }
 
     private func load(_ savedRoute: SavedRoute, using apiService: RESTAPIService) async {
