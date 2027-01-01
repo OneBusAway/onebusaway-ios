@@ -127,6 +127,9 @@ class MapViewController: UIViewController,
     var stopRouteFocusLayerRegionIdentifier: Int?
     let mapLayersTipPresenter = TipPresenter(tip: MapLayersTip())
 
+    /// Internal for tests: stands in for `traitCollection.presentsBarsVertically`.
+    var presentsBarsVerticallyOverride: Bool?
+
     // MARK: - Private State
 
     private var longPressGesture: UILongPressGestureRecognizer?
@@ -183,6 +186,7 @@ class MapViewController: UIViewController,
         searchCoordinator.tearDown()
         panelBridge.tearDown()
         locationPromptPresenter.tearDown()
+        mapLayersTipPresenter.stop()
         application.mapRegionManager.removeDelegate(self)
         application.locationService.removeDelegate(self)
         application.regionsService.removeDelegate(self)

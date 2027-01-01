@@ -250,8 +250,28 @@ extension MapViewController {
     func showMapLayersTipIfNeeded() {
         guard viewIfLoaded?.window != nil, rentalLayerCoordinator != nil else { return }
 
-        let sourceItem: any UIPopoverPresentationControllerSourceItem = presentsBarsVertically ? verticalBarItems.mapLayers : toggleMapTypeButton
-        mapLayersTipPresenter.showIfNeeded(in: self, sourceItem: sourceItem)
+        mapLayersTipPresenter.showIfNeeded(
+            in: self,
+            sourceItem: { [weak self] in self?.mapLayersTipSourceItem() }
+        )
+    }
+
+    /// Returns the currently visible basemap/layers control to anchor `MapLayersTip`,
+    /// or `nil` when neither the hover bar nor the navigation controller's toolbar
+    /// is showing it.
+    func mapLayersTipSourceItem() -> (any UIPopoverPresentationControllerSourceItem)? {
+        if presentsBarsVertically {
+            guard let navigationController,
+                  navigationController.topViewController === self,
+                  !navigationController.isToolbarHidden,
+                  toolbarItems?.contains(where: { $0 === verticalBarItems.mapLayers }) == true else {
+                return nil
+            }
+            return verticalBarItems.mapLayers
+        }
+
+        guard !toolbar.isHidden, !toggleMapTypeButton.isHidden else { return nil }
+        return toggleMapTypeButton
     }
 }
 
