@@ -43,10 +43,18 @@ enum HTMLText {
 
     private static let attributes = "(?:\\s(?:\"[^\"]*\"|'[^']*'|[^\"'<>])*)?"
 
+    /// One step through a tag: a whole quoted value, or else one character. Text
+    /// inside a value, as in `title="not href=https://…"`, is then never read as an
+    /// attribute.
+    private static let attributeStep: String = {
+        let quoted = "\\s*(?:\"[^\"<>]*\"|'[^'<>]*')"
+        return "(?:[^<>=]|=\(quoted)|=(?!\(quoted)))"
+    }()
+
     /// A link to a web page, up to its label. Without quotes, the address ends at a
     /// space or at the end of the tag. The first address is the only one tried, so
     /// that a tag with many of them is read once.
-    private static let webLink = "(?s)(?><a(?=\\s[^<>]*>)[^<>]*?\\shref\\s*=\\s*([\"']?)"
+    private static let webLink = "(?s)(?><a(?=\\s[^<>]*>)\(attributeStep)*?\\shref\\s*=\\s*([\"']?)"
         + "(https?://[^\\s\"'<>][^\"'<>]*?)\\1(?:(?<=[\"'])|(?=[\\s>]))[^<>]*>)"
 
     /// What each kind of tag becomes, in the order the replacements are made.

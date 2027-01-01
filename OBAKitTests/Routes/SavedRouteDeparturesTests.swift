@@ -156,7 +156,9 @@ final class SavedRouteDeparturesTests: SavedRouteTestCase {
             bookmarkLoader: BookmarkDataLoader(application: application, delegate: bookmarkDelegate, autoRefreshes: false),
             networkPathPolicy: policy,
             clock: clock,
-            now: { [unowned self] in now }
+            // Weak, not unowned: a load still in flight when its test ends reads
+            // the clock once the server answers, after the suite has gone.
+            now: { [weak self] in self?.now ?? Date() }
         )
     }
 
