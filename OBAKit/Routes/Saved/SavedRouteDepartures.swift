@@ -37,11 +37,14 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
     /// Only for the chosen stops, so a stop never shows times from an earlier visit.
     private var departuresByStop: [StopID: StopDepartures] = [:]
     private var failedRoutes: Set<SavedRoute.ID> = []
+    /// Routes whose stops have come while the nearest routes aren't known yet, or
+    /// nil when no route has to wait; see `loadMissingRoutes(using:)`.
+    private var unrankedRoutes: Set<SavedRoute.ID>?
 
     @ObservationIgnored private(set) var lastRefreshFailed = false
 
     @ObservationIgnored private var isRunning = false
-    @ObservationIgnored private var isLoading = false
+    @ObservationIgnored private(set) var isLoading = false
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     /// The current region's bookmarked stops, which `bookmarkLoader` loads.
@@ -58,6 +61,10 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
     /// Stops asked about in one refresh. The nearest routes come first, and the
     /// rest show no times.
     static let stopLimit = 16
+    /// How long routes wait for each other's stops when there may not be room for
+    /// all of them. Then those that came go ahead, so one slow answer can't keep
+    /// every row empty.
+    static let longestRankingWait: Duration = .seconds(3)
     /// How old a fix can be when stops are first chosen.
     static let maximumFixAge: TimeInterval = 5 * 60
     /// How much newer a fix has to be to choose stops again before the next
@@ -169,10 +176,36 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
         locationChanged()
     }
 
-    /// The stops of routes not looked up yet, then each one's departures. At most
-    /// four routes at a time, one request each.
+    /// The stops of routes not looked up yet, then their departures. When there
+    /// may be more stops than `stopLimit`, the nearest routes come first instead
+    /// of the first to answer.
     private func loadMissingRoutes(using apiService: RESTAPIService) async {
-        var waiting = savedRoutes.routes.filter { savedRoutes.stopsForRoutes[$0.id] == nil }[...]
+        let missing = savedRoutes.routes.filter { savedRoutes.stopsForRoutes[$0.id] == nil }
+        guard !missing.isEmpty, savedRoutes.routes.count * SavedRouteStop.directionLimit > Self.stopLimit else {
+            return await load(missing, using: apiService)
+        }
+        unrankedRoutes = []
+        let wait = Task { [clock] in _ = try? await clock.sleep(for: Self.longestRankingWait) }
+        async let ranked: Void = loadUnrankedRoutes(after: wait, using: apiService)
+        await load(missing, using: apiService)
+        wait.cancel()
+        await ranked
+    }
+
+    private func loadUnrankedRoutes(after wait: Task<Void, Never>, using apiService: RESTAPIService) async {
+        await wait.value
+        guard !Task.isCancelled, let unranked = unrankedRoutes else { return }
+        unrankedRoutes = nil
+        let ranked = nearestFirst(savedRoutes.routes.filter { unranked.contains($0.id) })
+        for route in ranked { choose(route.stops, for: route.savedRoute) }
+        takeBookmarkDepartures()
+        let stops = ranked.flatMap { chosenStops[$0.savedRoute.id] ?? [] }
+        await loadDepartures(at: stops, limit: BookmarkDataLoader.savedStopLoadLimit, using: apiService)
+    }
+
+    /// At most four routes at a time, one request each.
+    private func load(_ missing: [SavedRoute], using apiService: RESTAPIService) async {
+        var waiting = missing[...]
         await withTaskGroup(of: Void.self) { group in
             for _ in 0..<BookmarkDataLoader.savedStopLoadLimit {
                 guard let savedRoute = waiting.popFirst() else { break }
@@ -197,6 +230,10 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
         }
         guard !Task.isCancelled else { return }
         failedRoutes.remove(savedRoute.id)
+        guard unrankedRoutes == nil else {
+            unrankedRoutes?.insert(savedRoute.id)
+            return
+        }
         choose(nearestStops(on: savedRoute), for: savedRoute)
         takeBookmarkDepartures()
         await loadDepartures(at: chosenStops[savedRoute.id] ?? [], limit: 1, using: apiService)
@@ -252,13 +289,13 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
         for stopID in bookmarkedStopIDs.intersection(chosenStopIDs) {
             if bookmarkLoader.fetchFailed(forStopID: stopID) {
                 recordFailure(at: stopID)
-            } else if bookmarkLoader.hasFetchedData(forStopID: stopID) || bookmarkLoader.savedArrivalsDate(forStopID: stopID) != nil {
-                departuresByStop[stopID] = StopDepartures(
-                    departures: bookmarkLoader.departures(forStopID: stopID),
-                    savedAt: bookmarkLoader.savedArrivalsDate(forStopID: stopID),
-                    loadedAt: now()
-                )
+                continue
             }
+            // The loader keeps a stop's departures however long the list is closed.
+            let savedAt = bookmarkLoader.savedArrivalsDate(forStopID: stopID)
+            guard let loadedAt = savedAt == nil ? bookmarkLoader.fetchDate(forStopID: stopID) : now() else { continue }
+            let known = StopDepartures(departures: bookmarkLoader.departures(forStopID: stopID), savedAt: savedAt, loadedAt: loadedAt)
+            if isRecent(known) { departuresByStop[stopID] = known }
         }
     }
 
@@ -268,12 +305,15 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
     /// each cost requests. This only starts one early for the first usable fix,
     /// or for one that replaces a fix older than `staleFixAge`.
     func locationChanged() {
-        guard isRunning, !isLoading else { return }
+        guard isRunning else { return }
         guard application.locationService.isLocationUseAuthorized else {
-            if origin != nil { forgetEverything() }
+            guard origin != nil else { return }
+            loadTask?.cancel()
+            isLoading = false
+            forgetEverything()
             return
         }
-        guard let fix = usableFix else { return }
+        guard !isLoading, let fix = usableFix else { return }
         if let origin, fix.timestamp.timeIntervalSince(origin.timestamp) <= Self.staleFixAge { return }
         beginPolling()
     }
@@ -301,16 +341,15 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
         let regionID = application.currentRegion?.regionIdentifier
         bookmarkedStopIDs = Set(application.userDataStore.bookmarks.filter { $0.regionIdentifier == regionID }.map(\.stopID))
 
-        let nearestFirst = savedRoutes.routes
-            .map { (savedRoute: $0, stops: nearestStops(on: $0)) }
-            .sorted { Self.distance(to: $0.stops) < Self.distance(to: $1.stops) }
+        let ranked = nearestFirst(savedRoutes.routes)
         chosenStops = [:]
-        for route in nearestFirst {
-            choose(route.stops, for: route.savedRoute)
-        }
+        unrankedRoutes = nil
+        for route in ranked { choose(route.stops, for: route.savedRoute) }
 
         let chosenStopIDs = chosenStopIDs
-        departuresByStop = departuresByStop.filter { chosenStopIDs.contains($0.key) && ($0.value.hasFailed || isRecent($0.value)) }
+        departuresByStop = departuresByStop
+            .filter { chosenStopIDs.contains($0.key) && ($0.value.hasFailed || isRecent($0.value)) }
+            .mapValues { isRecent($0) ? $0 : StopDepartures(loadedAt: $0.loadedAt, hasFailed: true) }
         takeBookmarkDepartures()
     }
 
@@ -327,6 +366,12 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
         stops.map(\.distance).min() ?? .infinity
     }
 
+    private func nearestFirst(_ routes: [SavedRoute]) -> [(savedRoute: SavedRoute, stops: [SavedRouteStop])] {
+        routes
+            .map { (savedRoute: $0, stops: nearestStops(on: $0)) }
+            .sorted { Self.distance(to: $0.stops) < Self.distance(to: $1.stops) }
+    }
+
     /// Gives the row `stops`, unless asking about them would go over `stopLimit`.
     private func choose(_ stops: [SavedRouteStop], for savedRoute: SavedRoute) {
         let asked = chosenStopIDs.union(stops.map(\.stop.id)).subtracting(bookmarkedStopIDs)
@@ -339,6 +384,7 @@ final class SavedRouteDepartures: NSObject, RegionsServiceDelegate {
         chosenStops = [:]
         departuresByStop = [:]
         failedRoutes = []
+        unrankedRoutes = nil
     }
 
     // MARK: - RegionsServiceDelegate
@@ -364,7 +410,7 @@ extension SavedRouteDepartures {
     /// would stand still between refreshes.
     func content(for savedRoute: SavedRoute, at date: Date) -> SavedRouteContent? {
         guard origin != nil else { return nil }
-        guard savedRoutes.stopsForRoutes[savedRoute.id] != nil else {
+        guard savedRoutes.stopsForRoutes[savedRoute.id] != nil, unrankedRoutes?.contains(savedRoute.id) != true else {
             let hasFailed = failedRoutes.contains(savedRoute.id)
             return SavedRouteContent(lines: [], statusText: hasFailed ? Self.failedText : Self.loadingText, savedText: nil)
         }

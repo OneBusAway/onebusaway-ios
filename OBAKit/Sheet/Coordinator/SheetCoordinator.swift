@@ -41,8 +41,15 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     /// re-present it from the departing host, which keeps the panel alive.
     @Published var isFloatingSheetPresented = true
 
+    private var _environmentReference: SheetCoordinatorReference<Route>?
+
     /// What sheet content gets through the environment. See `SheetCoordinatorReference`.
-    private(set) lazy var environmentReference = SheetCoordinatorReference(self)
+    var environmentReference: SheetCoordinatorReference<Route> {
+        if let existing = _environmentReference { return existing }
+        let reference = SheetCoordinatorReference(self)
+        _environmentReference = reference
+        return reference
+    }
 
     var currentRoute: Route { additionalRoutes.last ?? root }
     var routeStack: [Route] { [root] + additionalRoutes }

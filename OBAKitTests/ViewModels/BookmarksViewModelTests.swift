@@ -9,7 +9,6 @@
 
 import Foundation
 import Testing
-import Combine
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -115,6 +114,25 @@ final class BookmarksViewModelTests: OBATestCase {
         ))
         app.userDataStore.add(bookmark, to: nil)
         return bookmark
+    }
+
+    @MainActor
+    private func refreshAndWaitForLoadingCycle(_ viewModel: BookmarksViewModel) async {
+        var batchDone = false
+        let task = observeTracking(
+            appliesInitial: false,
+            track: { viewModel.isLoading },
+            apply: { isLoading in
+                if !isLoading { batchDone = true }
+            }
+        )
+        defer { task.cancel() }
+
+        viewModel.refresh()
+        // Timeout sized for GitHub Actions runner headroom, not local speed —
+        // the batch's `Task { @MainActor }` chain lands well under a second
+        // locally but has flaked at 2s on CI under load.
+        await poll(until: { batchDone }, timeout: .seconds(10), "refresh batch never finished")
     }
 
     // MARK: - Tests
@@ -498,21 +516,7 @@ final class BookmarksViewModelTests: OBATestCase {
         let viewModel = BookmarksViewModel(application: app)
         #expect(!viewModel.lastRefreshHadError)
 
-        // Wait for the batch to fully complete (isLoading: false → true → false).
-        var errBatchDone = false
-        var seenLoading = false
-        var cancellables = Set<AnyCancellable>()
-        viewModel.$isLoading.sink { isLoading in
-            if isLoading { seenLoading = true }
-            if seenLoading && !isLoading { errBatchDone = true }
-        }.store(in: &cancellables)
-
-        viewModel.refresh()
-        // Timeout sized for GitHub Actions runner headroom, not local speed —
-        // the batch's `Task { @MainActor }` chain lands well under a second
-        // locally but has flaked at 2s on CI under load.
-        await poll(until: { errBatchDone }, timeout: .seconds(10), "error batch never finished")
-        cancellables.removeAll()
+        await refreshAndWaitForLoadingCycle(viewModel)
 
         #expect(viewModel.lastRefreshHadError)
 
@@ -529,15 +533,7 @@ final class BookmarksViewModelTests: OBATestCase {
             ) { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false }
         }
 
-        var cleanBatchDone = false
-        var seenLoading2 = false
-        viewModel.$isLoading.sink { isLoading in
-            if isLoading { seenLoading2 = true }
-            if seenLoading2 && !isLoading { cleanBatchDone = true }
-        }.store(in: &cancellables)
-
-        viewModel.refresh()
-        await poll(until: { cleanBatchDone }, timeout: .seconds(10), "clean batch never finished")
+        await refreshAndWaitForLoadingCycle(viewModel)
 
         #expect(!viewModel.lastRefreshHadError)
     }
@@ -559,17 +555,7 @@ final class BookmarksViewModelTests: OBATestCase {
         let viewModel = BookmarksViewModel(application: app)
         #expect(app.displayErrorCallCount == 0)
 
-        var batchDone = false
-        var seenLoading = false
-        var cancellables = Set<AnyCancellable>()
-        viewModel.$isLoading.sink { isLoading in
-            if isLoading { seenLoading = true }
-            if seenLoading && !isLoading { batchDone = true }
-        }.store(in: &cancellables)
-
-        viewModel.refresh()
-        await poll(until: { batchDone }, timeout: .seconds(10), "404 batch never finished")
-        cancellables.removeAll()
+        await refreshAndWaitForLoadingCycle(viewModel)
 
         #expect(app.displayErrorCallCount == 0)
         #expect(!viewModel.lastRefreshHadError)
@@ -593,17 +579,7 @@ final class BookmarksViewModelTests: OBATestCase {
 
         let viewModel = BookmarksViewModel(application: app)
 
-        var batchDone = false
-        var seenLoading = false
-        var cancellables = Set<AnyCancellable>()
-        viewModel.$isLoading.sink { isLoading in
-            if isLoading { seenLoading = true }
-            if seenLoading && !isLoading { batchDone = true }
-        }.store(in: &cancellables)
-
-        viewModel.refresh()
-        await poll(until: { batchDone }, timeout: .seconds(10), "500 batch never finished")
-        cancellables.removeAll()
+        await refreshAndWaitForLoadingCycle(viewModel)
 
         #expect(app.displayErrorCallCount == 1)
         #expect(viewModel.lastRefreshHadError)
@@ -786,5 +762,36 @@ final class BookmarksViewModelTests: OBATestCase {
         let groupedSection = try #require(viewModel.sections.first)
         #expect(groupedSection.title == "Commute")
         #expect(groupedSection.rows.first?.id == bookmark.id)
+    }
+
+    // MARK: - Arrival Updates Stream
+
+    @Test @MainActor
+    func `Arrival updates stream emits on refresh and finishes when model deallocates`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        _ = try addTripBookmark(to: app)
+        dataLoader.mock(
+            data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json")
+        ) { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false }
+
+        var viewModel: BookmarksViewModel? = BookmarksViewModel(application: app)
+        let updates = try #require(viewModel).arrivalUpdates()
+        var receivedCount = 0
+        var streamFinished = false
+        let consumer = Task {
+            for await _ in updates {
+                receivedCount += 1
+            }
+            streamFinished = true
+        }
+        defer { consumer.cancel() }
+
+        await viewModel?.refreshAndWait()
+        await poll(until: { receivedCount >= 1 }, "arrivalUpdates never emitted after refresh")
+        #expect(!streamFinished)
+
+        viewModel = nil
+        await poll(until: { streamFinished }, "arrivalUpdates stream did not finish on deinit")
     }
 }

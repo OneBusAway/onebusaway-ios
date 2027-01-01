@@ -75,6 +75,8 @@ final class HomeSheetViewTests: OBATestCase {
         await poll(until: { home.model?.bookmarks.rows.first?.hasLoadedArrivalData == true }, "The bookmark never loaded")
         await poll(until: { home.model?.nearbyDepartures.rows.contains { $0.departure != nil } == true }, "Nearby never listed a departure")
         let model = try #require(home.model)
+        // Each stop's departures arrive on their own, and redraw Nearby when they do.
+        await model.nearbyDepartures.loadTask?.value
         try #require(model.visibleSections.prefix(5) == [.alarms, .alerts, .bookmarks, .nearby, .recent])
         await poll(until: { home.rows.prefix(5) == [1, 1, 1, model.nearbyDepartures.rows.count, 1] }, "The home sheet never drew its sections")
         await settle(home, location)

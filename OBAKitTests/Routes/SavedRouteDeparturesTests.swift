@@ -46,6 +46,11 @@ final class SavedRouteStopTests: OBATestCase {
         let poles = Town.route44[0].poles
         let loop = try route([Town.Way(direction: "0", name: "Loop", poles: poles + [poles[0]])])
         #expect(ids(SavedRouteStop.nearest(on: loop, to: atTheEnd)) == ["1_w4"])
+        #expect(ids(SavedRouteStop.nearest(on: loop, to: Town.location(east: 900))) == ["1_w1"])
+
+        // Passing a stop twice on the way doesn't make it a loop.
+        let detour = try route([Town.Way(direction: "0", name: "Detour", poles: [poles[0], poles[1], poles[2], poles[1], poles[3]])])
+        #expect(ids(SavedRouteStop.nearest(on: detour, to: atTheEnd)) == ["1_w3"])
     }
 
     /// The westbound stops at 300 and -600 are equally far from -150.
@@ -117,6 +122,12 @@ class SavedRouteTestCase: OBATestCase {
         return savedRoute
     }
 
+    fileprivate func bookmark(_ stopID: StopID) throws {
+        let data = try Town.stopsForRoute("1_44", Town.route44)
+        let stop = try #require(try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<StopsForRoute>.self, from: data).entry.stops.first { $0.id == stopID })
+        application.userDataStore.add(Bookmark(name: "Home", regionIdentifier: pugetSoundRegionIdentifier, stop: stop), to: nil)
+    }
+
     fileprivate func depart(from stopID: StopID, _ list: [Town.Departure]) throws {
         server.set("stop \(stopID)", .success(try Town.arrivals(at: stopID, list, start: start)))
     }
@@ -141,16 +152,10 @@ final class SavedRouteDeparturesTests: SavedRouteTestCase {
         nonisolated func dataLoaderDidUpdate(_ dataLoader: BookmarkDataLoader) {}
     }
 
-    /// Held on its own because a load can outlive the test that started it, and
-    /// still asks for the time when its answer comes.
-    private let time = SendableBox(Date())
-    private var now: Date {
-        get { time.value }
-        set { time.value = newValue }
-    }
-
+    private var now = Date()
     private let policy = NetworkPathPolicy()
     private let bookmarkDelegate = Delegate()
+    private var bookmarkLoader: BookmarkDataLoader!
     private var departures: SavedRouteDepartures!
 
     isolated deinit {
@@ -162,18 +167,22 @@ final class SavedRouteDeparturesTests: SavedRouteTestCase {
     private func build(fix: CLLocation? = nil, savedArrivals: SavedArrivalsStore? = nil) throws {
         try buildApplication(fix: fix, savedArrivals: savedArrivals)
         now = start
+        bookmarkLoader = BookmarkDataLoader(application: application, delegate: bookmarkDelegate, autoRefreshes: false)
         departures = SavedRouteDepartures(
             application: application,
-            bookmarkLoader: BookmarkDataLoader(application: application, delegate: bookmarkDelegate, autoRefreshes: false),
+            bookmarkLoader: bookmarkLoader,
             networkPathPolicy: policy,
             clock: clock,
-            now: { [time] in time.value }
+            // Weak, not unowned: a load still in flight when its test ends reads
+            // the clock once the server answers, after the suite has gone.
+            now: { [weak self] in self?.now ?? Date() }
         )
     }
 
     /// Starts polling and returns once the first load is done.
     private func load() async {
         departures.start()
+        await poll(until: { !departures.isLoading })
         await clock.waitForSleepers(count: 1)
     }
 
@@ -315,20 +324,35 @@ final class SavedRouteDeparturesTests: SavedRouteTestCase {
         #expect(times(content(route)) == [["10m"], ["20m"]])
     }
 
-    /// Predictions from ten minutes ago aren't live any more.
-    @Test func `Coming back to the list after a while starts from loading, not from old times`() async throws {
+    enum LastVisit: CaseIterable { case loaded, failed, bookmarked }
+
+    /// Predictions from ten minutes ago aren't live any more, whoever loaded them.
+    @Test(arguments: LastVisit.allCases)
+    func `Coming back to the list after a while doesn't show the old times`(lastVisit: LastVisit) async throws {
         try build()
         let route = try save()
         try departBothWays()
+        if lastVisit == .bookmarked {
+            try bookmark("1_w2")
+            await bookmarkLoader.loadDataAndWait()
+        }
         await load()
+        if lastVisit == .failed {
+            server.set("stop 1_w2", .failure(URLError(.badServerResponse)))
+            await departures.refreshAndWait()
+        }
+        #expect(times(content(route)) == [["10m"], ["20m"]])
         departures.stop()
 
         now = start.addingTimeInterval(600)
         server.hold("stop 1_w2", "stop 1_e3")
         departures.start()
-        await poll(until: { server.waiting.count == 2 })
+        await poll(until: { server.waiting.count == (lastVisit == .bookmarked ? 1 : 2) })
 
-        #expect(content(route)?.lines.map(\.statusText) == ["Loading...", "Loading..."])
+        let westbound = lastVisit == .failed ? "Couldn't load arrival times" : "Loading..."
+        #expect(content(route)?.lines.map(\.statusText) == [westbound, "Loading..."])
+        departures.stop()
+        server.release()
     }
 
     @Test func `A route whose stops can't be loaded says so, and the next refresh tries again`() async throws {
@@ -402,6 +426,32 @@ final class SavedRouteDeparturesTests: SavedRouteTestCase {
         server.forgetRequests()
         await departures.refreshAndWait()
         #expect(server.requests == [])
+    }
+
+    @Test func `Losing the permission during a refresh clears the rows at once and ends it`() async throws {
+        try build()
+        try saveRoutes(5)
+        await load()
+        let route = try #require(application.savedRoutes.routes.first)
+        #expect(times(content(route)) == [["10m"], ["10m"]])
+
+        for n in 1...5 { server.hold("stop 1_w_\(n)", "stop 1_e_\(n)") }
+        let refresh = Task { await departures.refreshAndWait() }
+        await poll(until: { server.waiting.count == 4 })
+        server.forgetRequests()
+        try setPermission(.denied)
+        departures.locationChanged()
+        #expect(content(route) == nil)
+
+        server.release()
+        await refresh.value
+        #expect(server.requests == [])
+
+        try setPermission(.authorizedWhenInUse)
+        try move(to: Town.location(east: 0, at: start))
+        departures.locationChanged()
+        await poll(until: { times(content(route)) == [["10m"], ["10m"]] })
+        await clock.waitForSleepers(count: 1)
     }
 
     /// Fixes arrive every second, and only a refresh acts on them. One that's
@@ -486,6 +536,59 @@ final class SavedRouteDeparturesTests: SavedRouteTestCase {
         #expect(server.requests.sorted() == nearest.sorted())
         #expect(application.savedRoutes.routes.filter { times(content($0)) == [["10m"], ["10m"]] }.count == stops / 2)
         #expect(application.savedRoutes.routes.filter { content($0) == nil }.count == routes - stops / 2)
+    }
+
+    /// Starts a first load that knows every route's stops except the nearest's.
+    private func startWithoutNearest(count: Int) async throws -> (nearest: SavedRoute, others: [SavedRoute]) {
+        try build(fix: Town.location(east: 300, at: start))
+        try saveRoutes(count - 1)
+        let others = application.savedRoutes.routes
+        let nearest = try save()
+        try departBothWays()
+        try bookmark("1_w2")
+        await bookmarkLoader.loadDataAndWait()
+
+        server.hold("route 1_44")
+        departures.start()
+        await poll(until: { application.savedRoutes.stopsForRoutes.count == count - 1 })
+        return (nearest, others)
+    }
+
+    private func areLoaded(_ routes: [SavedRoute]) -> Bool {
+        routes.allSatisfy { times(content($0)) == [["10m"], ["10m"]] }
+    }
+
+    /// Eight routes fit in the limit, so none waits for another. With nine, who
+    /// gets left out is only known once the last one's stops are.
+    @Test(arguments: [8, 9])
+    func `The nearest route gets its times on the first load, even when it answers last`(count: Int) async throws {
+        let (nearest, others) = try await startWithoutNearest(count: count)
+        if count == 8 {
+            await poll(until: { areLoaded(others) })
+        } else {
+            await poll(until: { others.allSatisfy { content($0)?.statusText == "Loading..." } })
+        }
+
+        server.answer()
+        await poll(until: { !departures.isLoading })
+        #expect(times(content(nearest)) == [["10m"], ["20m"]])
+        #expect(others.filter { content($0) == nil }.map(\.route.id) == (count == 9 ? ["1_r1"] : []))
+        #expect(server.requests.filter { $0.hasPrefix("stop") }.count == 16)
+    }
+
+    /// It takes its place by distance on the refresh after it answers.
+    @Test func `One route of nine that doesn't answer keeps the others waiting for three seconds`() async throws {
+        let (nearest, others) = try await startWithoutNearest(count: 9)
+        await clock.waitForSleepers(count: 1)
+        clock.advance(bySeconds: 3)
+        await poll(until: { areLoaded(others) })
+        #expect(content(nearest)?.statusText == "Loading...")
+
+        server.answer()
+        await poll(until: { !departures.isLoading })
+        #expect(areLoaded(others) && content(nearest) == nil)
+        await departures.refreshAndWait()
+        #expect(times(content(nearest)) == [["10m"], ["20m"]])
     }
 
     @Test func `At most four requests run at once`() async throws {
@@ -573,9 +676,7 @@ final class SavedRouteListTests: SavedRouteTestCase {
     /// only one that asks about it.
     @Test func `A bookmarked stop isn't asked about twice, and a refresh waits for both`() async throws {
         let route = try build()
-        let data = try Town.stopsForRoute("1_44", Town.route44)
-        let stop = try #require(try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<StopsForRoute>.self, from: data).entry.stops.first { $0.id == "1_w2" })
-        application.userDataStore.add(Bookmark(name: "Home", regionIdentifier: pugetSoundRegionIdentifier, stop: stop), to: nil)
+        try bookmark("1_w2")
 
         viewModel.start()
         await poll(until: { shownTimes(route) == [["10m"], ["20m"]] })

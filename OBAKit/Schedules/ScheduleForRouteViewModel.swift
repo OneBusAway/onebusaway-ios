@@ -319,14 +319,14 @@ class ScheduleForRouteViewModel {
         self.selectedDate = initialDate
         self.apiServiceProvider = apiServiceProvider ?? { [weak application] in application?.apiService }
 
-        let timeZoneChanges = NotificationCenter.default.notifications(named: .formattersTimeZoneDidChange, object: application.formatters)
-        timeZoneTask = Task { [weak self] in
-            for await _ in timeZoneChanges {
-                guard !Task.isCancelled, let self else { return }
-                self.timeFormatter.timeZone = self.application.formatters.timeZone
-                self.accessibilityTimeFormatter.timeZone = self.application.formatters.timeZone
-                self.formattersTimeZoneGeneration += 1
-            }
+        timeZoneTask = NotificationCenter.default.observeOnMainActor(
+            named: .formattersTimeZoneDidChange,
+            object: application.formatters
+        ) { [weak self] in
+            guard let self else { return }
+            self.timeFormatter.timeZone = self.application.formatters.timeZone
+            self.accessibilityTimeFormatter.timeZone = self.application.formatters.timeZone
+            self.formattersTimeZoneGeneration += 1
         }
     }
 
