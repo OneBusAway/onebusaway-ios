@@ -116,7 +116,6 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
         }
     }
 
-    /// One element of a stored list, `nil` when it can't be read.
     /// Decodes a stored list, leaving out the elements that can't be read.
     ///
     /// Decoding `[Element]` whole would lose every element to a single bad one,
