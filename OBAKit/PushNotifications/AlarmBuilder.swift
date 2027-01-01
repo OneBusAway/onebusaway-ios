@@ -234,7 +234,13 @@ class AlarmBuilder: NSObject {
             //
             // The error itself, not a stand-in: the delegate tells a rider whose
             // notifications are off how to turn them on, and words the rest.
-            delegate?.alarmBuilder(self, error: error)
+            guard let delegate else {
+                // The page that words the failure has gone. Say so anyway, or
+                // the rider leaves believing an alarm is set.
+                await application.displayError(error)
+                return
+            }
+            delegate.alarmBuilder(self, error: error)
             return
         }
 
