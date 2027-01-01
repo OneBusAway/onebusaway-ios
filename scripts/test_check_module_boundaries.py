@@ -309,9 +309,16 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
         v = next(v for v in violations if v.rule_id == "CORE_FORBIDDEN_IMPORT_ACTIVITYKIT")
         self.assertEqual(v.line, 2)
 
+    def test_sanitizer_keeps_slashes_inside_regex_character_classes(self):
+        for pattern in ('/[/"]/', r'/[\]/"]/', '/[a-z&&[^/"]]/'):
+            with self.subTest(pattern=pattern):
+                fixture = f"let pattern = {pattern}\nimport ActivityKit"
+                sanitized = checker.sanitize_code(fixture)
+                self.assertEqual(sanitized, "let pattern = " + " " * len(pattern) + "\nimport ActivityKit")
+
     def test_sanitizer_strips_regex_literal_bodies(self):
         fixture = (
-            'let a = s.firstMatch(of: /UIView"\/x/)\n'
+            'let a = s.firstMatch(of: /UIView"\\/x/)\n'
             'let b = #/UIView/"/#\n'
             'let c = #/\nUIView "\n/#\n'
             "let x = UIApplication.shared"
