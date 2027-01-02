@@ -73,13 +73,17 @@ nonisolated final class StopSheetAccessibilityTests: XCTestCase {
     }
 
     /// Runs the system's audit and prints every issue. Small targets, missing
-    /// labels, wrong traits and text that ignores text size fail the test.
-    /// Contrast and clipping are only printed: the audit flags the system's
-    /// secondary label colour over the sheet's glass, separator dots and text
-    /// that is drawn whole. Look at the attached screenshots for those.
+    /// labels and wrong traits fail the test. The rest are only printed, because
+    /// the audit gets them wrong here: it flags contrast that measures over
+    /// 15:1, text that is drawn whole, and as ignoring text size a button in a
+    /// standard text style. Look at the attached screenshots for those.
     @MainActor private func audit(_ app: XCUIApplication, _ name: String) throws {
-        let sheetTop = sortControl(in: app).frame.minY - 90
-        let failing: XCUIAccessibilityAuditType = [.hitRegion, .sufficientElementDescription, .trait, .dynamicType]
+        // From the bar's Close button, 12pt below the sheet's edge: at the
+        // largest sizes the stop's name is hundreds of points above the sort.
+        let close = app.buttons["stop_sheet_close"]
+        XCTAssertTrue(close.exists, "No Close button to find the sheet's top by")
+        let sheetTop = close.frame.minY - 12
+        let failing: XCUIAccessibilityAuditType = [.hitRegion, .sufficientElementDescription, .trait]
         try app.performAccessibilityAudit(for: .all) { issue in
             let frame = issue.element?.frame ?? .zero
             // The one link is MapKit's "Legal", which the sheet covers.

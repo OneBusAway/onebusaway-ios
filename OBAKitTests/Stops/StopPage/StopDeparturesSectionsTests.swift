@@ -118,7 +118,8 @@ final class StopDeparturesSectionsTests: OBATestCase {
         serviceAlerts: [ServiceAlert] = [],
         showsDonation: Bool = false,
         walkMinutes: Int? = nil,
-        isCondensed: Bool = false
+        isCondensed: Bool = false,
+        pastCollapsed: Bool = false
     ) -> StopDeparturesSections {
         StopDeparturesSections(
             content: content,
@@ -134,7 +135,7 @@ final class StopDeparturesSectionsTests: OBATestCase {
             showsDonation: showsDonation,
             isLoadMoreExhausted: false,
             isLoading: false,
-            pastCollapsed: false,
+            pastCollapsed: pastCollapsed,
             expandedGroupID: nil,
             highlightedDepartureID: nil,
             statusProvider: { DepartureStatus(arrivalDeparture: $0) },
@@ -284,5 +285,22 @@ final class StopDeparturesSectionsTests: OBATestCase {
         let full = try host(sections(content, walkMinutes: 30)).rowsPerSection.reduce(0, +)
         let condensed = try host(sections(content, walkMinutes: 30, isCondensed: true)).rowsPerSection.reduce(0, +)
         #expect(full - condensed == 2)
+    }
+
+    /// Just after the last bus: past departures start collapsed, and without
+    /// the Past control the sheet would be blank.
+    @Test func `A condensed list whose departures have all left keeps the Past control`() throws {
+        let data = Fixtures.loadData(file: "arrivals_and_departures_for_stop_1_10020.json")
+        let departures = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<StopArrivals>.self, from: data).entry.arrivalsAndDepartures
+        #expect(departures.allSatisfy { $0.temporalState == .past })
+        let allPast = content(departures: departures)
+
+        // The difference from a list with nothing in it to disclose is the row.
+        let upcoming = try upcomingDepartures()
+        let collapsed = try host(sections(allPast, isCondensed: true, pastCollapsed: true)).rowsPerSection.reduce(0, +)
+        let shown = try host(sections(allPast, isCondensed: true)).rowsPerSection.reduce(0, +)
+        let allUpcoming = try host(sections(content(departures: upcoming), isCondensed: true)).rowsPerSection.reduce(0, +)
+        #expect(shown - collapsed == departures.count)
+        #expect(shown - allUpcoming == 1)
     }
 }

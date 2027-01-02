@@ -140,6 +140,9 @@ struct StopPageListHeaderRow: View {
     let showPast: Bool
     let onTogglePast: () -> Void
     let onChangeMode: (StopSort) -> Void
+    /// False on the map sheet, whose header has the sort menu. There the row
+    /// appears only when every departure has left, for its Past control.
+    var showsModeToggle = true
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -188,7 +191,9 @@ struct StopPageListHeaderRow: View {
                 pastButton
             }
             Spacer(minLength: 0)
-            StopPageModeToggle(mode: mode, onChange: onChangeMode)
+            if showsModeToggle {
+                StopPageModeToggle(mode: mode, onChange: onChangeMode)
+            }
         }
     }
 
@@ -197,7 +202,9 @@ struct StopPageListHeaderRow: View {
             if pastCount > 0 {
                 pastButton
             }
-            StopPageModeToggle(mode: mode, onChange: onChangeMode)
+            if showsModeToggle {
+                StopPageModeToggle(mode: mode, onChange: onChangeMode)
+            }
         }
     }
 

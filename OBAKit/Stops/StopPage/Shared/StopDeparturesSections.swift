@@ -78,7 +78,8 @@ struct StopDeparturesSections: View {
     let onLoadMore: () -> Void
 
     /// The map sheet's shorter list: no Time / Route row, because the sheet's
-    /// header carries `StopSheetSortControl`, and condensed departure rows.
+    /// header carries `StopSheetSortControl`, and condensed departure rows. The
+    /// Past control comes back when every departure has left.
     var isCondensed = false
 
     /// Moves VoiceOver focus to the empty-state message when a filter empties
@@ -201,6 +202,24 @@ struct StopDeparturesSections: View {
                     pendingEmptyStateFocus = nowEmpty
                     if nowEmpty { emptyStateFocused = true }
                 }
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+        }
+
+        // After the last departure leaves, past ones are all there is, and they
+        // start collapsed: without this the condensed list would be blank.
+        if isCondensed, content.hasLoadedArrivals, !content.isGrouped, chronologicalPartition.isAllPast {
+            Section {
+                StopPageListHeaderRow(
+                    mode: sortType,
+                    pastCount: chronologicalPartition.past.count,
+                    showPast: !pastCollapsed,
+                    onTogglePast: onTogglePast,
+                    onChangeMode: onChangeMode,
+                    showsModeToggle: false
+                )
                 .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)

@@ -38,6 +38,10 @@ enum StopPageListBuilder {
         let missed: [D]
         /// Catchable on foot: `arrivalDepartureMinutes >= walkMinutes` (§4.5).
         let reachable: [D]
+
+        /// Every departure has left, so the list is blank while the past ones
+        /// are collapsed. False when there are no departures at all.
+        var isAllPast: Bool { !past.isEmpty && missed.isEmpty && reachable.isEmpty }
     }
 
     static func chronologicalPartition<D: DepartureListEntry>(_ departures: [D], walkMinutes: Int?) -> ChronologicalPartition<D> {

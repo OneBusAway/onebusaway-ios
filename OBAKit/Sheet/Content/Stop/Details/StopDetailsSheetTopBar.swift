@@ -107,6 +107,7 @@ struct StopDetailsSheetTopBar<Title: View, Actions: View>: View {
         }
         .filledCircleSurface()
         .accessibilityLabel(Strings.close)
+        .accessibilityIdentifier("stop_sheet_close")
     }
 }
 
