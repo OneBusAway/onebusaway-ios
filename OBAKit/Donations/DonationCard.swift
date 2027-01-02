@@ -38,27 +38,60 @@ struct DonationCard: View {
         )
     }
 
+    /// Shut, the card is its title on one row: a stop's departures are what the
+    /// rider came for, and the whole card above them pushed the first one off
+    /// the sheet at its middle height, and every one off it at the largest
+    /// text sizes. The title opens the rest.
+    @State private var isExpanded = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: ThemeMetrics.compactPadding) {
             titleRow
-            Text(OBALoc("donation_cell.body", value: "This app is currently built with 100% volunteer labor, and we need you to help us fund future development.", comment: "Body of the donation widget that appears on the stop view controller"))
-                // Wraps rather than truncating at large text sizes, where a
-                // List row otherwise offers it too little height.
-                .fixedSize(horizontal: false, vertical: true)
-            buttons
-                .padding(.top, ThemeMetrics.padding)
+            if isExpanded {
+                Text(OBALoc("donation_cell.body", value: "This app is currently built with 100% volunteer labor, and we need you to help us fund future development.", comment: "Body of the donation widget that appears on the stop view controller"))
+                    // Wraps rather than truncating at large text sizes, where a
+                    // List row otherwise offers it too little height.
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.trailing, 10)
+                buttons
+                    .padding(.top, ThemeMetrics.compactPadding)
+                    .padding(.trailing, 10)
+            }
         }
-        .padding(ThemeMetrics.padding)
+        // The leading edge and the fill are the service alerts card's, which
+        // sits directly below (`StopPageTintedCard`, `StopPageCardHeader`).
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .padding(.vertical, isExpanded ? 10 : 0)
+        .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    /// The title, centred on the close button while it is the shorter of the
-    /// two, with the button at the top once the title wraps past it.
+    /// The title, which opens and shuts the card, and the close button beside it.
     private var titleRow: some View {
-        HStack(alignment: .top, spacing: 0) {
-            Text(Self.title(appName: Bundle.main.appName))
-                .font(.title3.bold())
-                .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .center, spacing: 0) {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: ThemeMetrics.compactPadding) {
+                    Text(Self.title(appName: Bundle.main.appName))
+                        .font(isExpanded ? .title3.bold() : .subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                }
                 .frame(maxWidth: .infinity, minHeight: Self.closeButtonSide, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isExpanded
+                ? OBALoc("stop_page.grouped.a11y_expanded", value: "expanded", comment: "VoiceOver value of a collapsible header or grouped route card whose contents are showing.")
+                : OBALoc("stop_page.grouped.a11y_collapsed", value: "collapsed", comment: "VoiceOver value of a collapsible header or grouped route card whose contents are hidden."))
             Button(action: onClose) {
                 let glyphSide = min(closeGlyphSide, Self.closeButtonSide)
                 Image(systemName: "xmark.circle.fill")

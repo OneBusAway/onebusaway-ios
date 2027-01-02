@@ -125,8 +125,8 @@ struct StopDetailsSheetView: View {
 
     @State private var expandedGroupID: String?
     @State private var donationHidden = false
-    /// How far the title has faded into the pinned bar, 0...1. Drives opacity
-    /// ONLY — never layout. See the note on `titleFadeDistance`.
+    /// How far the list has scrolled under the pinned bar, 0...1. Drives the
+    /// bar's hairline, by opacity ONLY — never layout. See `titleFadeDistance`.
     @State private var titleProgress: CGFloat = 0
     /// Distance scrolled from the top. Drives the title fade and the
     /// scroll-to-top button's visibility — never any layout the scroll view can
@@ -501,19 +501,29 @@ struct StopDetailsSheetView: View {
 
     private func topBar(navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
         StopDetailsSheetTopBar(
-            title: viewModel.stop?.name ?? "",
-            titleOpacity: Double(titleProgress),
+            separatorOpacity: Double(titleProgress),
             isRefreshing: isManuallyRefreshing,
             onClose: { coordinator.pop() },
+            title: {
+                if let stop = viewModel.stop {
+                    StopSheetTitleBlock(
+                        stop: stop,
+                        accessibilityLabel: StopSheetHeaderText.accessibilityLabel(
+                            for: stop,
+                            isCollapsed: false,
+                            routeList: Formatters.formattedRoutes(stop.routes)
+                        )
+                    )
+                }
+            },
             actions: { actionRow(navigation: navigation, viewModel: viewModel) }
         )
     }
 
-    /// Distance scrolled, in points, over which the stop name fades into the
-    /// pinned bar. A plain constant: it drives opacity only, so it never needs
-    /// to match the header's real height, and keeping it out of layout is what
-    /// makes the fade safe.
-    private static let titleFadeDistance: CGFloat = 120
+    /// Distance scrolled, in points, over which the pinned bar's hairline fades
+    /// in. A plain constant: it drives opacity only, and keeping it out of
+    /// layout is what makes the fade safe.
+    private static let titleFadeDistance: CGFloat = 24
 
     /// How long the refresh spinner stays up at minimum.
     private static let minimumSpinnerDuration: Duration = .milliseconds(600)
@@ -537,6 +547,7 @@ struct StopDetailsSheetView: View {
                         pillDirections: navigation.pillDirections,
                         onClose: { coordinator.pop() },
                         showsCloseButton: false,
+                        showsTitleBlock: false,
                         mapFocus: mapFocus,
                         onTitleBlockHeight: { height in
                             collapsedMeasurements.titleBlockHeight = height
