@@ -233,6 +233,57 @@ final class OnDemandServicesListTests: OBATestCase {
         host.rootView.onSelect(service)
         #expect(navigation.topViewController is OnDemandServiceViewController)
     }
+
+    // MARK: - Observation & Lifecycle
+
+    @Test func `Observation skips identical reloads and delivers refreshed content for the same service ID`() async throws {
+        stubCharlevoix(dataLoader)
+        let model = OnDemandServicesListModel(agencyID: "CC", apiService: restService, regionName: "Test")
+        let stateChanges = ObservedChangeCounter { _ = model.state }
+
+        await model.load()
+        #expect(stateChanges.count == 1)
+        guard case .loaded(let initialServices) = model.state else {
+            Issue.record("expected loaded, got \(model.state)")
+            return
+        }
+        let target = try #require(initialServices.first)
+
+        // An identical reload carries no changed content and skips redundant redraws.
+        await model.load()
+        #expect(stateChanges.count == 1)
+
+        // Replace only the service's name while keeping the same ID and region:
+        // `OnDemandService.isEqual` is identity-based, so `State` equality must
+        // compare service content and notify observers with the refreshed object.
+        let originalJSON = String(decoding: Fixtures.loadData(file: "ondemand_services_for_agency_charlevoix.json"), as: UTF8.self)
+        let updatedName = "Updated Service Name"
+        let updatedJSON = originalJSON.replacingOccurrences(of: "\"\(target.name)\"", with: "\"\(updatedName)\"")
+        try #require(updatedJSON != originalJSON)
+
+        dataLoader.replaceMappedResponses { loader in
+            loader.mock(URLString: Self.charlevoixURL, with: Data(updatedJSON.utf8))
+        }
+
+        await model.load()
+        #expect(stateChanges.count == 2)
+        guard case .loaded(let refreshedServices) = model.state else {
+            Issue.record("expected loaded after refresh, got \(model.state)")
+            return
+        }
+        let refreshedTarget = try #require(refreshedServices.first { $0.id == target.id })
+        #expect(refreshedTarget.name == updatedName)
+    }
+
+    @Test func `OnDemandServicesListModel deallocates cleanly`() {
+        weak let weakModel: OnDemandServicesListModel?
+        do {
+            let model = OnDemandServicesListModel(agencyID: "CC", apiService: restService, regionName: "Test")
+            weakModel = model
+            #expect(model.state == .loading)
+        }
+        #expect(weakModel == nil)
+    }
 }
 
 // swiftlint:enable force_cast

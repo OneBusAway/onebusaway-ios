@@ -8,26 +8,119 @@
 //
 
 import OBAKitCore
+import Observation
 import SwiftUI
 
 /// Loads one agency's on-demand services (`services-for-agency`).
-@MainActor final class OnDemandServicesListModel: ObservableObject {
+@Observable
+@MainActor
+final class OnDemandServicesListModel {
 
     enum State: Equatable {
         case loading
         case loaded([OnDemandService])
         case failed(String)
+
+        /// Content-aware equality for `.loaded`: `OnDemandService.isEqual` is
+        /// intentionally identity-only (`id` + `regionIdentifier`), so using
+        /// synthesized `Equatable` would let `@Observable` suppress updates when
+        /// a reload refreshes a service's name, rules, areas, or booking data.
+        static func == (lhs: State, rhs: State) -> Bool {
+            switch (lhs, rhs) {
+            case (.loading, .loading):
+                return true
+            case let (.failed(lhsMessage), .failed(rhsMessage)):
+                return lhsMessage == rhsMessage
+            case let (.loaded(lhsServices), .loaded(rhsServices)):
+                return lhsServices.count == rhsServices.count &&
+                    zip(lhsServices, rhsServices).allSatisfy(serviceContentEqual)
+            default:
+                return false
+            }
+        }
+
+        private static func serviceContentEqual(_ lhs: OnDemandService, _ rhs: OnDemandService) -> Bool {
+            guard lhs.id == rhs.id,
+                  lhs.regionIdentifier == rhs.regionIdentifier,
+                  lhs.agencyID == rhs.agencyID,
+                  lhs.routeID == rhs.routeID,
+                  lhs.name == rhs.name,
+                  lhs.serviceKind == rhs.serviceKind,
+                  lhs.serviceDescription == rhs.serviceDescription,
+                  lhs.url == rhs.url else {
+                return false
+            }
+            return lhs.rules == rhs.rules &&
+                lhs.matchReason == rhs.matchReason &&
+                lhs.eligibility == rhs.eligibility &&
+                lhs.route == rhs.route &&
+                agenciesEqual(lhs.agency, rhs.agency) &&
+                lhs.locationGroups == rhs.locationGroups &&
+                lhs.bookingRules == rhs.bookingRules &&
+                lhs.calendars == rhs.calendars &&
+                serviceAreasEqual(lhs.areas, rhs.areas)
+        }
+
+        private static func agenciesEqual(_ lhs: Agency?, _ rhs: Agency?) -> Bool {
+            switch (lhs, rhs) {
+            case (nil, nil):
+                return true
+            case let (left?, right?):
+                return left.id == right.id &&
+                    left.name == right.name &&
+                    left.phone == right.phone &&
+                    left.timeZone == right.timeZone &&
+                    left.agencyURL == right.agencyURL &&
+                    left.disclaimer == right.disclaimer &&
+                    left.email == right.email &&
+                    left.fareURL == right.fareURL &&
+                    left.language == right.language &&
+                    left.isPrivateService == right.isPrivateService
+            default:
+                return false
+            }
+        }
+
+        private static func serviceAreasEqual(_ lhs: [ServiceArea], _ rhs: [ServiceArea]) -> Bool {
+            guard lhs.count == rhs.count else { return false }
+            return zip(lhs, rhs).allSatisfy { left, right in
+                left.id == right.id &&
+                    left.name == right.name &&
+                    left.areaDescription == right.areaDescription &&
+                    left.bbox == right.bbox &&
+                    left.distanceToArea == right.distanceToArea &&
+                    left.nearestPointOnBoundary?.latitude == right.nearestPointOnBoundary?.latitude &&
+                    left.nearestPointOnBoundary?.longitude == right.nearestPointOnBoundary?.longitude &&
+                    polygonsEqual(left.polygons, right.polygons)
+            }
+        }
+
+        private static func polygonsEqual(
+            _ lhs: [[[CLLocationCoordinate2D]]],
+            _ rhs: [[[CLLocationCoordinate2D]]]
+        ) -> Bool {
+            guard lhs.count == rhs.count else { return false }
+            return zip(lhs, rhs).allSatisfy { leftPolygon, rightPolygon in
+                guard leftPolygon.count == rightPolygon.count else { return false }
+                return zip(leftPolygon, rightPolygon).allSatisfy { leftRing, rightRing in
+                    guard leftRing.count == rightRing.count else { return false }
+                    return zip(leftRing, rightRing).allSatisfy {
+                        $0.latitude == $1.latitude && $0.longitude == $1.longitude
+                    }
+                }
+            }
+        }
     }
 
-    @Published private(set) var state: State = .loading
+    private(set) var state: State = .loading
 
-    private let agencyID: String
-    private let apiService: RESTAPIService?
-    private let regionName: String?
+    @ObservationIgnored private let agencyID: String
+    @ObservationIgnored private let apiService: RESTAPIService?
+    @ObservationIgnored private let regionName: String?
 
     /// Bumped by every `load()`, so an earlier load that finishes late can tell
     /// it has been superseded and leave the newer result in place.
-    private var loadGeneration = 0
+    @ObservationIgnored private var loadGeneration = 0
 
     init(agencyID: String, apiService: RESTAPIService?, regionName: String?) {
         self.agencyID = agencyID
@@ -75,7 +168,7 @@ import SwiftUI
 
 /// The agency's on-demand services, one row each, pushing the service page.
 struct OnDemandServicesListView: View {
-    @ObservedObject var model: OnDemandServicesListModel
+    let model: OnDemandServicesListModel
     let onSelect: (OnDemandService) -> Void
 
     init(model: OnDemandServicesListModel, onSelect: @escaping (OnDemandService) -> Void) {
