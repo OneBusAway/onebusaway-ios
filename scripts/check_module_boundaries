@@ -191,8 +191,7 @@ def sanitize_code(code: str) -> str:
     string. `#/.../#` always starts one. A bare `/` starts one only where an
     operand must begin (after `(`, `[`, `{`, `,`, `:`, `;` or `=`, or at the start
     of the file) and isn't followed by whitespace, and the literal ends at the next
-    unescaped `/` on the same line. Any other `/` is division. A `/` inside a
-    character class (`/[/"]/`) still ends a bare literal early.
+    unescaped slash outside a character class on the same line.
     """
     res: List[str] = list(code)
     n = len(code)
@@ -219,13 +218,18 @@ def sanitize_code(code: str) -> str:
         line_end = code.find("\n", body)
         line_end = n if line_end == -1 else line_end
         j = body + 1
+        class_depth = 0
         while j < line_end:
             if code[j] == "\\":
                 j += 2
-            elif code[j] == "/":
+                continue
+            if code[j] == "[":
+                class_depth += 1
+            elif code[j] == "]" and class_depth:
+                class_depth -= 1
+            elif code[j] == "/" and not class_depth:
                 return j + 1
-            else:
-                j += 1
+            j += 1
         return None
 
     # Each frame is either ("code", paren_depth) or ("string", hashes, multiline).
