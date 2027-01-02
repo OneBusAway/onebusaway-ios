@@ -18,6 +18,6 @@ cd "$(dirname "$0")/.."
 # stderr) only when WatchApp is present; malformed output makes json.load
 # raise, which also exits non-zero.
 list=$(xcodebuild -list -json -project OBAKit.xcodeproj)
-printf '%s' "$list" | python3 -c 'import json,sys; t=json.load(sys.stdin)["project"]["targets"]; sys.exit("generated project unexpectedly contains WatchApp" if "WatchApp" in t else 0)'
+printf '%s' "$list" | python3 -c 'import json,sys; t=json.load(sys.stdin)["project"]["targets"]; found=[x for x in ("WatchApp","OBAWatchWidget") if x in t]; sys.exit(f"generated project unexpectedly contains {found}" if found else 0)'
 
 echo "no watch targets"
