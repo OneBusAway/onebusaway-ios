@@ -1153,4 +1153,79 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(infoFirst.first?.title == "Major corridor closure")
         #expect(severeFirst == infoFirst)
     }
+
+    @Test func `Open-ended primary period preserves nil bounds when a future bounded window precedes it`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let futureStart = now.addingTimeInterval(3_600)
+        let futureEnd = now.addingTimeInterval(7_200)
+        let openStart = now.addingTimeInterval(-3_600)
+        let soonEnd = now.addingTimeInterval(1_800)
+
+        let openEndAlert = try makeAgencyAlert(
+            id: "open-end",
+            routeIDs: ["1_40"],
+            severity: .warning,
+            title: "Ongoing detour",
+            periods: [(futureStart, futureEnd), (openStart, nil)]
+        )
+        let openEndSummary = try #require(WatchServiceAlert(agencyAlert: openEndAlert, matching: [bookmark], now: now))
+        #expect(openEndSummary.startDate == openStart)
+        #expect(openEndSummary.endDate == nil)
+        #expect(openEndSummary.isActive(at: now))
+
+        let openStartAlert = try makeAgencyAlert(
+            id: "open-start",
+            routeIDs: ["1_40"],
+            severity: .warning,
+            title: "Ending soon",
+            periods: [(futureStart, futureEnd), (nil, soonEnd)]
+        )
+        let openStartSummary = try #require(WatchServiceAlert(agencyAlert: openStartAlert, matching: [bookmark], now: now))
+        #expect(openStartSummary.startDate == nil)
+        #expect(openStartSummary.endDate == soonEnd)
+
+        let fullyUnboundedAlert = try makeAgencyAlert(
+            id: "fully-unbounded",
+            routeIDs: ["1_40"],
+            severity: .info,
+            title: "Ongoing advisory",
+            periods: [(futureStart, futureEnd), (nil, nil)]
+        )
+        let unboundedSummary = try #require(WatchServiceAlert(agencyAlert: fullyUnboundedAlert, matching: [bookmark], now: now))
+        #expect(unboundedSummary.startDate == nil)
+        #expect(unboundedSummary.endDate == nil)
+        #expect(unboundedSummary.isActive(at: now))
+
+        let directAlert = WatchServiceAlert(
+            id: "direct-open-end",
+            title: "Open end",
+            startDate: openStart,
+            endDate: nil,
+            activePeriods: [WatchServiceAlertPeriod(startDate: futureStart, endDate: futureEnd)]
+        )
+        #expect(directAlert.startDate == openStart)
+        #expect(directAlert.endDate == nil)
+
+        let nowSec = Int64(now.timeIntervalSince1970)
+        let serviceJSON: [String: Any] = [
+            "id": "service-open-primary",
+            "creationTime": nowSec * 1_000,
+            "activeWindows": [
+                ["from": (nowSec + 3_600) * 1_000, "to": (nowSec + 7_200) * 1_000],
+                ["from": (nowSec - 3_600) * 1_000, "to": 0]
+            ],
+            "publicationWindows": [],
+            "allAffects": [["agencyId": "1", "stopId": "1_100"]],
+            "consequences": [],
+            "reason": "MAINTENANCE",
+            "severity": "INFO",
+            "summary": ["lang": "en", "value": "Open-ended alert"]
+        ]
+        let serviceData = try JSONSerialization.data(withJSONObject: serviceJSON)
+        let serviceAlert = try JSONDecoder.RESTDecoder().decode(ServiceAlert.self, from: serviceData)
+        let serviceSummary = try #require(WatchServiceAlert(serviceAlert: serviceAlert, now: now))
+        #expect(serviceSummary.endDate == nil)
+        #expect(serviceSummary.isActive(at: now))
+    }
 }

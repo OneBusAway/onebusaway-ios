@@ -240,6 +240,40 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         activePeriods: [WatchServiceAlertPeriod] = [],
         isRegionWide: Bool = false
     ) {
+        self.init(
+            id: id,
+            title: title,
+            body: body,
+            severity: severity,
+            agencyID: agencyID,
+            affectedRouteIDs: affectedRouteIDs,
+            affectedStopIDs: affectedStopIDs,
+            affectedSelectors: affectedSelectors,
+            affectedAgencyIDs: affectedAgencyIDs,
+            startDate: startDate,
+            endDate: endDate,
+            activePeriods: activePeriods,
+            isRegionWide: isRegionWide,
+            fallbackToFirstPeriodBounds: startDate == nil && endDate == nil
+        )
+    }
+
+    private init(
+        id: String,
+        title: String,
+        body: String?,
+        severity: WatchServiceAlertSeverity,
+        agencyID: String?,
+        affectedRouteIDs: [RouteID],
+        affectedStopIDs: [StopID],
+        affectedSelectors: [WatchServiceAlertSelector],
+        affectedAgencyIDs: [String],
+        startDate: Date?,
+        endDate: Date?,
+        activePeriods: [WatchServiceAlertPeriod],
+        isRegionWide: Bool,
+        fallbackToFirstPeriodBounds: Bool
+    ) {
         self.id = id
         self.title = Self.sanitize(title, maxLength: Self.maxTitleLength)
         let sanitizedBody = body.map { Self.sanitize($0, maxLength: Self.maxBodyLength) }
@@ -252,8 +286,13 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         self.affectedAgencyIDs = Array(affectedAgencyIDs.prefix(Self.maxAffectedIDs))
         let boundedPeriods = Array(activePeriods.prefix(Self.maxActivePeriods))
         self.activePeriods = boundedPeriods
-        self.startDate = startDate ?? boundedPeriods.first?.startDate
-        self.endDate = endDate ?? boundedPeriods.first?.endDate
+        if fallbackToFirstPeriodBounds {
+            self.startDate = boundedPeriods.first?.startDate
+            self.endDate = boundedPeriods.first?.endDate
+        } else {
+            self.startDate = startDate
+            self.endDate = endDate
+        }
         self.isRegionWide = isRegionWide
     }
 
@@ -327,7 +366,8 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             startDate: primary?.startDate,
             endDate: primary?.endDate,
             activePeriods: periods,
-            isRegionWide: scope.isRegionWide
+            isRegionWide: scope.isRegionWide,
+            fallbackToFirstPeriodBounds: false
         )
     }
 
@@ -384,10 +424,12 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             affectedRouteIDs: routeIDs,
             affectedStopIDs: stopIDs,
             affectedSelectors: selectors,
+            affectedAgencyIDs: [],
             startDate: primary?.startDate,
             endDate: primary?.endDate,
             activePeriods: periods,
-            isRegionWide: routeIDs.isEmpty && stopIDs.isEmpty && resolvedAgencyID == nil
+            isRegionWide: routeIDs.isEmpty && stopIDs.isEmpty && resolvedAgencyID == nil,
+            fallbackToFirstPeriodBounds: false
         )
     }
 
@@ -561,7 +603,8 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
                     startDate: candidate.startDate,
                     endDate: candidate.endDate,
                     activePeriods: candidate.activePeriods,
-                    isRegionWide: candidate.isRegionWide
+                    isRegionWide: candidate.isRegionWide,
+                    fallbackToFirstPeriodBounds: false
                 )
                 let fallbackTrial = selected + [bodyless]
                 if let encoded = try? encoder.encode(fallbackTrial), encoded.count <= maxTotalBytes {
