@@ -558,8 +558,8 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         else { return }
 
         let view = DonationLearnMoreView()
-            .environmentObject(donationModel)
-            .environmentObject(AnalyticsModel(application.analytics))
+            .environment(donationModel)
+            .environment(AnalyticsModel(application.analytics))
 
         // Not a bare `present`: `presentDonationModal` charges
         // `PromptCoordinator` for the session's one interruption *in the

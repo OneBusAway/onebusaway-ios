@@ -11,8 +11,8 @@ import OBAKitCore
 
 struct DonationLearnMoreView: View {
     @State var showFullExplanation = false
-    @EnvironmentObject var donationModel: DonationModel
-    @EnvironmentObject var analyticsModel: AnalyticsModel
+    @Environment(DonationModel.self) var donationModel
+    @Environment(AnalyticsModel.self) var analyticsModel
 
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) var dismiss

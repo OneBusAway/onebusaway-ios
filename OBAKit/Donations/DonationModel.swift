@@ -5,10 +5,11 @@
 //  Created by Aaron Brethorst on 11/11/23.
 //
 
+import Observation
 import SwiftUI
 import OBAKitCore
 
-/// `DonationModel` is an `ObservableObject` for use in SwiftUI that manages the donation process.
+/// `DonationModel` is an `@Observable` model for use in SwiftUI that manages the donation process.
 ///
 /// It manages the donation data, communicates with the server, and provides updates to the UI.
 /// The `DonationModel` class is responsible for handling the donation process, including
@@ -16,16 +17,16 @@ import OBAKitCore
 ///
 /// Usage:
 ///     - Create an instance of `DonationModel` with the required dependencies.
-///     - Call the `donate(_:recurring:)` method to initiate a donation with a
-///       specified amount in cents and recurrence.
-///     - Observe the `result` and `donationComplete` properties for updates on the donation process.
+///     - Call the `donate()` method to open the donation page and record analytics.
+///     - Observe `donationComplete` for updates on the donation process.
 ///
-class DonationModel: ObservableObject {
-    let obacoService: ObacoAPIService
-    let donationsManager: DonationsManager
-    let analytics: Analytics?
-    let donationPushNotificationID: String?
-    @Published var donationComplete = false
+@Observable
+final class DonationModel {
+    @ObservationIgnored let obacoService: ObacoAPIService
+    @ObservationIgnored let donationsManager: DonationsManager
+    @ObservationIgnored let analytics: Analytics?
+    @ObservationIgnored let donationPushNotificationID: String?
+    var donationComplete = false
 
     init(
         obacoService: ObacoAPIService,

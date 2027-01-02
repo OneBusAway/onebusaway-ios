@@ -32,8 +32,8 @@ final class DonationLearnMoreViewTests: OBATestCase {
         )
         let model = DonationModel(obacoService: obacoService, donationsManager: manager, analytics: analytics, donationPushNotificationID: nil)
         let view = DonationLearnMoreView()
-            .environmentObject(model)
-            .environmentObject(AnalyticsModel(analytics))
+            .environment(model)
+            .environment(AnalyticsModel(analytics))
         #expect(analytics.reportedEvents.isEmpty)
 
         let host = UIHostingController(rootView: view)
@@ -51,5 +51,34 @@ final class DonationLearnMoreViewTests: OBATestCase {
 
         #expect(analytics.reportedEvents.map(\.label) == [AnalyticsLabels.donationLearnMoreShown])
         #expect(analytics.reportedEvents.first?.pageURL == "app://localhost/donations")
+    }
+
+    @Test func `DonationModel observation tracks donationComplete and models deallocate cleanly`() {
+        let analytics = AnalyticsMock()
+        let manager = DonationsManager(
+            bundle: .main,
+            userDefaults: userDefaults,
+            obacoService: obacoService,
+            analytics: analytics,
+            appLaunchCount: { 10 },
+            notificationCenter: NotificationCenter(),
+            storefrontCountryCode: { "USA" }
+        )
+
+        weak let weakDonationModel: DonationModel?
+        weak let weakAnalyticsModel: AnalyticsModel?
+        do {
+            let model = DonationModel(obacoService: obacoService, donationsManager: manager, analytics: analytics, donationPushNotificationID: nil)
+            let analyticsModel = AnalyticsModel(analytics)
+            weakDonationModel = model
+            weakAnalyticsModel = analyticsModel
+
+            let changes = ObservedChangeCounter { _ = model.donationComplete }
+            model.donationComplete = true
+            #expect(changes.count == 1)
+        }
+
+        #expect(weakDonationModel == nil)
+        #expect(weakAnalyticsModel == nil)
     }
 }
