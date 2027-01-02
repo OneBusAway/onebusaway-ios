@@ -163,18 +163,28 @@ final class AlarmBuilderTests: OBATestCase {
         #expect(delegate.created.isEmpty)
     }
 
-    /// Add Alarm stays tappable while the request is in flight. Both calls start
-    /// before either finishes, as a quick double tap would.
-    @Test func `A second tap while the first is in flight posts one alarm`() async throws {
-        let loader = MockDataLoader(testName: name)
+    /// The first request is held at the server while the second tap comes in. Started side
+    /// by side, the first could finish before the second began, and then two alarms are correct.
+    @Test(.timeLimit(.minutes(1)))
+    func `A second tap while the first is in flight posts one alarm`() async throws {
+        let loader = PathGatedMockDataLoader(testName: name, gating: "/alarms", gateInitially: true)
+        defer { loader.gate.release() }
         let requests = stubAlarms(loader)
         let app = try buildApp(loader)
         let delegate = RecordingDelegate()
         let builder = AlarmBuilder(arrivalDeparture: try departure(), application: app, delegate: delegate)
 
-        async let first: Void = builder.createAlarm(minutes: 7)
-        async let second: Void = builder.createAlarm(minutes: 7)
-        _ = await (first, second)
+        let first = Task { await builder.createAlarm(minutes: 7) }
+        await loader.gate.waitUntilEntered()
+
+        // Only the first request is held. A second one that got through would be answered
+        // at once and counted below, not leave the test hanging.
+        loader.setGatingEnabled(false)
+        await builder.createAlarm(minutes: 7)
+        #expect(delegate.created.isEmpty)
+
+        loader.gate.release()
+        await first.value
 
         #expect(requests.bodies.count == 1)
         #expect(delegate.created.count == 1)
