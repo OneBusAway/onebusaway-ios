@@ -9,6 +9,7 @@
 
 import Foundation
 import OBAKitCore
+import Observation
 
 /// Opening a row picked out of a disambiguation list, plus whatever failure that
 /// left behind.
@@ -17,19 +18,20 @@ import OBAKitCore
 /// things worth pinning — the resolve/unwind/present ordering, and the fact that a
 /// failed resolve is reported instead of dropped — can be asserted without a view
 /// host. `SearchSheetViewModel` plays the same role for the search sheet.
+@Observable
 @MainActor
-final class SearchResultsSelection: ObservableObject {
+final class SearchResultsSelection {
 
     /// Set when `select(_:coordinator:)` could not resolve a result, so the sheet can
     /// render the failure inline rather than leaving the tapped row doing nothing.
-    @Published private(set) var error: Error?
+    private(set) var error: Error?
 
     /// The result the failure belongs to, kept so the inline error row can offer a
     /// retry instead of dead-ending the user.
-    @Published private(set) var failedResult: Any?
+    private(set) var failedResult: Any?
 
-    private let router: SearchResultRouter
-    private var selectionGeneration: UInt64 = 0
+    @ObservationIgnored private let router: SearchResultRouter
+    @ObservationIgnored private var selectionGeneration: UInt64 = 0
 
     init(router: SearchResultRouter) {
         self.router = router

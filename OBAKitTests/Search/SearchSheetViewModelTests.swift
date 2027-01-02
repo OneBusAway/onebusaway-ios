@@ -1107,6 +1107,57 @@ final class SearchSheetViewModelTests: OBATestCase {
         #expect(viewModel.isSearching == false)
         #expect(dataLoader.recordedRequestURLs.filter { $0.path.contains("/api/where/routes-for-location") }.isEmpty)
     }
+
+    // MARK: - Observation & Lifecycle
+
+    @Test @MainActor
+    func `Observation tracks query independently of unrelated state`() {
+        let (viewModel, _, _, _) = makeViewModel(dataLoader: MockDataLoader(testName: name))
+        let queryChanges = ObservedChangeCounter { _ = viewModel.query }
+        let searchingChanges = ObservedChangeCounter { _ = viewModel.isSearching }
+
+        viewModel.scope = .routes
+        viewModel.isConfirmingClearRecents = true
+        viewModel.isConfirmingClearRecentRoutes = true
+        #expect(queryChanges.count == 0)
+        #expect(searchingChanges.count == 0)
+
+        viewModel.updateQuery("44")
+        #expect(queryChanges.count == 1)
+        #expect(searchingChanges.count == 0)
+    }
+
+    @Test @MainActor
+    func `Deallocating SearchSheetViewModel unregisters from SearchQueryInbox`() {
+        let inbox = SearchQueryInbox()
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let router = SearchResultRouter(
+            application: application,
+            coordinator: coordinator,
+            displayModel: MapSearchDisplayModel(),
+            onPresentVehicleTrip: { _ in }
+        )
+
+        weak let weakViewModel: SearchSheetViewModel?
+        do {
+            let viewModel = SearchSheetViewModel(
+                application: application,
+                coordinator: coordinator,
+                router: router,
+                voiceSearch: MockVoiceSearchController(),
+                queryInbox: inbox
+            )
+            weakViewModel = viewModel
+            inbox.deliver("cap hill")
+            #expect(viewModel.query == "cap hill")
+            #expect(inbox.take() == nil)
+        }
+
+        #expect(weakViewModel == nil)
+        inbox.deliver("Pike Place")
+        #expect(inbox.take() == "Pike Place")
+    }
 }
 
 /// Coordinates holding a matched request open until a test explicitly releases it,

@@ -13,16 +13,18 @@ import OBAKitCore
 /// `AppSheetRoute.search` — search in the same base sheet as home, with a Close
 /// button back to the home sections.
 struct SearchSheetView: View {
-    @StateObject private var viewModel: SearchSheetViewModel
+    @StateObject private var viewModelOwner: ViewModelOwner<SearchSheetViewModel>
     @State private var isSearchPresented = false
     @State private var loadingToken: LoadingOverlayPresenter.Token?
 
     let placeholder: String
 
     init(viewModel: @autoclosure @escaping () -> SearchSheetViewModel, placeholder: String) {
-        _viewModel = StateObject(wrappedValue: viewModel())
+        _viewModelOwner = StateObject(wrappedValue: ViewModelOwner(viewModel()))
         self.placeholder = placeholder
     }
+
+    private var viewModel: SearchSheetViewModel { viewModelOwner.viewModel }
 
     /// One alert for both outcomes: the message as the body, one dismiss button,
     /// titled by kind (`SearchSheetMessage.title`) so an empty result isn't
@@ -45,6 +47,8 @@ struct SearchSheetView: View {
     }
 
     var body: some View {
+        @Bindable var bindableViewModel = viewModelOwner.viewModel
+
         NavigationStack {
             searchBody
                 .navigationTitle(Text(OBALoc(
@@ -74,7 +78,7 @@ struct SearchSheetView: View {
                     prompt: Text(placeholder)
                 )
                 .searchPresentationToolbarBehavior(.avoidHidingContent)
-                .searchScopes($viewModel.scope, activation: .onSearchPresentation) {
+                .searchScopes($bindableViewModel.scope, activation: .onSearchPresentation) {
                     ForEach(SearchScope.allCases) { scope in
                         Text(scope.title).tag(scope)
                     }
@@ -139,7 +143,7 @@ struct SearchSheetView: View {
         }
         .alert(
             Strings.clearRecentSearchesConfirmation,
-            isPresented: $viewModel.isConfirmingClearRecents
+            isPresented: $bindableViewModel.isConfirmingClearRecents
         ) {
             Button(Strings.cancel, role: .cancel) { }
             Button(Strings.delete, role: .destructive) {
@@ -148,7 +152,7 @@ struct SearchSheetView: View {
         }
         .alert(
             SearchInteractor.clearRecentRoutesConfirmation,
-            isPresented: $viewModel.isConfirmingClearRecentRoutes
+            isPresented: $bindableViewModel.isConfirmingClearRecentRoutes
         ) {
             Button(Strings.cancel, role: .cancel) { }
             Button(Strings.delete, role: .destructive) {

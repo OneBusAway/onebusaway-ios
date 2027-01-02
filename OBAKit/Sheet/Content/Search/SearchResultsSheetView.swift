@@ -18,7 +18,7 @@ struct SearchResultsSheetView: View {
     let router: SearchResultRouter
 
     @State private var viewModel: SearchViewModel
-    @StateObject private var selection: SearchResultsSelection
+    @StateObject private var selectionOwner: ViewModelOwner<SearchResultsSelection>
     @State private var selectionTask: Task<Void, Never>?
     @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
@@ -27,8 +27,10 @@ struct SearchResultsSheetView: View {
         self.application = application
         self.router = router
         _viewModel = State(initialValue: SearchViewModel(searchResponse: response, application: application))
-        _selection = StateObject(wrappedValue: SearchResultsSelection(router: router))
+        _selectionOwner = StateObject(wrappedValue: ViewModelOwner(SearchResultsSelection(router: router)))
     }
+
+    private var selection: SearchResultsSelection { selectionOwner.viewModel }
 
     var body: some View {
         NavigationStack {

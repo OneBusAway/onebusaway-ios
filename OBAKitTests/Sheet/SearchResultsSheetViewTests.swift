@@ -728,6 +728,58 @@ final class SearchResultsSheetViewTests: OBATestCase {
             Issue.record("Expected displayModel.owner to be Route B, got \(String(describing: displayModel.owner))")
         }
     }
+
+    // MARK: - Observation & Lifecycle
+
+    @Test @MainActor
+    func `Observation notifies error readers on failure and clear`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Data("not json".utf8)) { request in
+            request.url?.path.contains("/api/where/stops-for-route") ?? false
+        }
+        let (selection, coordinator, _) = makeSelection(dataLoader: dataLoader)
+        coordinator.push(.search)
+        let route = try Fixtures.createRoute(id: "1_100002")
+        let errorChanges = ObservedChangeCounter { _ = selection.error }
+
+        await selection.select(route, coordinator: coordinator)
+        #expect(selection.error != nil)
+        #expect(errorChanges.count >= 1)
+
+        let countAfterFailure = errorChanges.count
+        dataLoader.replaceMappedResponses { loader in
+            stubRegions(dataLoader: loader)
+            stubAgenciesWithCoverage(dataLoader: loader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+            loader.mock(data: Fixtures.loadData(file: "stops-for-route-1_100002.json")) { request in
+                request.url?.path.contains("/api/where/stops-for-route") ?? false
+            }
+        }
+
+        await selection.select(route, coordinator: coordinator)
+        #expect(selection.error == nil)
+        #expect(errorChanges.count > countAfterFailure)
+    }
+
+    @Test @MainActor
+    func `SearchResultsSelection deallocates cleanly`() {
+        let application = makeApplication(dataLoader: MockDataLoader(testName: name))
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let router = SearchResultRouter(
+            application: application,
+            coordinator: coordinator,
+            displayModel: MapSearchDisplayModel(),
+            onPresentVehicleTrip: { _ in }
+        )
+
+        weak let weakSelection: SearchResultsSelection?
+        do {
+            let selection = SearchResultsSelection(router: router)
+            weakSelection = selection
+            #expect(selection.error == nil)
+        }
+
+        #expect(weakSelection == nil)
+    }
 }
 
 /// Deterministic barrier holding a mocked request open until a test releases it.

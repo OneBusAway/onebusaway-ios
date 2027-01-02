@@ -7,10 +7,10 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import Foundation
 import MapKit
 import OBAKitCore
+import Observation
 
 /// A one-shot search outcome, surfaced by the view as an alert.
 ///
@@ -43,13 +43,14 @@ struct SearchSheetMessage: Identifiable, Equatable {
 ///
 /// This is the role `MapFloatingPanelController` plays for the UIKit panel. It's a
 /// class (not view state) because `SearchDelegate` is a class protocol that
-/// `SearchInteractor` holds weakly — the view retains this via `@StateObject`.
+/// `SearchInteractor` holds weakly — the view retains this via `ViewModelOwner`.
+@Observable
 @MainActor
-final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
+final class SearchSheetViewModel: NSObject, SearchDelegate {
 
-    @Published var query: String = ""
+    var query: String = ""
 
-    @Published var scope: SearchScope = .all {
+    var scope: SearchScope = .all {
         didSet {
             guard scope != oldValue else { return }
             message = nil
@@ -57,7 +58,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         }
     }
 
-    @Published private(set) var message: SearchSheetMessage? {
+    private(set) var message: SearchSheetMessage? {
         didSet {
             if let message { messageTitle = message.title }
         }
@@ -67,20 +68,21 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     /// alert's title doesn't change under it while it animates away.
     private(set) var messageTitle = Strings.error
 
-    @Published private(set) var isSearching = false
+    private(set) var isSearching = false
 
-    private(set) lazy var searchInteractor = SearchInteractor(application: application, delegate: self)
+    @ObservationIgnored private(set) lazy var searchInteractor = SearchInteractor(application: application, delegate: self)
 
-    private let application: Application
-    private let coordinator: SheetCoordinator<AppSheetRoute>
-    private let router: SearchResultRouter
-    private let voiceSearch: VoiceSearchControlling
-    private(set) var searchTask: Task<Void, Never>?
-    private var voiceTask: Task<Void, Never>?
-    private var queryInboxSubscription: AnyCancellable?
+    @ObservationIgnored private let application: Application
+    @ObservationIgnored private let coordinator: SheetCoordinator<AppSheetRoute>
+    @ObservationIgnored private let router: SearchResultRouter
+    @ObservationIgnored private let voiceSearch: VoiceSearchControlling
+    @ObservationIgnored private(set) var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var voiceTask: Task<Void, Never>?
+    @ObservationIgnored private weak var queryInbox: SearchQueryInbox?
+    @ObservationIgnored private var queryInboxObserverID: UUID?
 
     /// `true` while the mic is open and partial transcripts may rewrite `query`.
-    @Published private(set) var isListening = false
+    private(set) var isListening = false
 
     init(
         application: Application,
@@ -98,16 +100,20 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         // Text the Search intent sent before this sheet existed opens it, and
         // text sent while it's open replaces what's typed, as typing would.
         guard let queryInbox else { return }
+        self.queryInbox = queryInbox
         if let text = queryInbox.take() {
             query = text
         }
-        queryInboxSubscription = queryInbox.arrivals.sink { [weak self, weak queryInbox] in
+        queryInboxObserverID = queryInbox.addObserver { [weak self, weak queryInbox] in
             guard let text = queryInbox?.take() else { return }
             self?.updateQuery(text)
         }
     }
 
     isolated deinit {
+        if let queryInboxObserverID {
+            queryInbox?.removeObserver(queryInboxObserverID)
+        }
         searchTask?.cancel()
         voiceTask?.cancel()
         voiceSearch.stop()
@@ -125,8 +131,8 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     /// the sheet system tears a sheet's content view down and rebuilds it without the
     /// user going anywhere — see `MapSearchDisplayModel.owner` — so `onAppear` can fire
     /// more than once per entry into search. This object survives that via
-    /// `@StateObject`, so the flag is accurate no matter how the container behaves.
-    private var hasReportedOpen = false
+    /// `ViewModelOwner`, so the flag is accurate no matter how the container behaves.
+    @ObservationIgnored private var hasReportedOpen = false
 
     /// Reported once per entry into search, matching the UIKit panel's
     /// `inSearchMode` analytics.
@@ -412,10 +418,10 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     /// The in-flight `router.present(...)` kicked off by a delegate callback.
     /// `SearchDelegate`'s methods are synchronous, so presentation has to be
     /// detached — this handle lets tests await it instead of polling.
-    private(set) var pendingPresentation: Task<Void, Never>?
+    @ObservationIgnored private(set) var pendingPresentation: Task<Void, Never>?
 
     /// The route the rider last picked here.
-    private var requestedRoute: RouteDestination?
+    @ObservationIgnored private var requestedRoute: RouteDestination?
 
     func showMapItem(_ mapItem: MKMapItem) {
         application.userDataStore.addRecentMapItem(mapItem)
@@ -471,7 +477,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
 
     /// The interactor asks; the view presents the confirmation and calls
     /// `confirmClearRecentSearches()` if the user agrees.
-    @Published var isConfirmingClearRecents = false
+    var isConfirmingClearRecents = false
 
     func searchInteractorClearRecentSearches(_ searchInteractor: SearchInteractor) {
         isConfirmingClearRecents = true
@@ -483,7 +489,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     }
 
     /// As `isConfirmingClearRecents`, for the recent routes.
-    @Published var isConfirmingClearRecentRoutes = false
+    var isConfirmingClearRecentRoutes = false
 
     func searchInteractorClearRecentRoutes(_ searchInteractor: SearchInteractor) {
         isConfirmingClearRecentRoutes = true
@@ -509,19 +515,30 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
 @MainActor
 final class SearchQueryInbox {
     private var pending: String?
-    private let subject = PassthroughSubject<Void, Never>()
-
-    /// Fires on each delivery, for a search sheet already open.
-    var arrivals: AnyPublisher<Void, Never> { subject.eraseToAnyPublisher() }
+    private var observers: [(id: UUID, handler: () -> Void)] = []
 
     func deliver(_ text: String) {
         pending = text
-        subject.send()
+        for entry in observers {
+            entry.handler()
+        }
     }
 
     /// The text waiting, once: taking it empties the inbox.
     func take() -> String? {
         defer { pending = nil }
         return pending
+    }
+
+    /// Registers a callback invoked synchronously on each delivery, returning a
+    /// token for `removeObserver(_:)`.
+    func addObserver(_ observer: @escaping () -> Void) -> UUID {
+        let id = UUID()
+        observers.append((id: id, handler: observer))
+        return id
+    }
+
+    func removeObserver(_ id: UUID) {
+        observers.removeAll { $0.id == id }
     }
 }
