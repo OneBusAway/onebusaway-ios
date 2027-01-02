@@ -8,10 +8,13 @@
 //
 
 import OBAKitCore
+import Observation
 import SwiftUI
 
 /// Loads one agency's on-demand services (`services-for-agency`).
-@MainActor final class OnDemandServicesListModel: ObservableObject {
+@Observable
+@MainActor
+final class OnDemandServicesListModel {
 
     enum State: Equatable {
         case loading
@@ -19,15 +22,15 @@ import SwiftUI
         case failed(String)
     }
 
-    @Published private(set) var state: State = .loading
+    private(set) var state: State = .loading
 
-    private let agencyID: String
-    private let apiService: RESTAPIService?
-    private let regionName: String?
+    @ObservationIgnored private let agencyID: String
+    @ObservationIgnored private let apiService: RESTAPIService?
+    @ObservationIgnored private let regionName: String?
 
     /// Bumped by every `load()`, so an earlier load that finishes late can tell
     /// it has been superseded and leave the newer result in place.
-    private var loadGeneration = 0
+    @ObservationIgnored private var loadGeneration = 0
 
     init(agencyID: String, apiService: RESTAPIService?, regionName: String?) {
         self.agencyID = agencyID
@@ -48,7 +51,9 @@ import SwiftUI
         // A cancelled load (the view went away) must not report the
         // cancellation as a failure; the next appearance loads again.
         guard generation == loadGeneration, !Task.isCancelled else { return }
-        state = newState
+        if state != newState {
+            state = newState
+        }
     }
 
     private func fetchState() async -> State {
@@ -75,7 +80,7 @@ import SwiftUI
 
 /// The agency's on-demand services, one row each, pushing the service page.
 struct OnDemandServicesListView: View {
-    @ObservedObject var model: OnDemandServicesListModel
+    let model: OnDemandServicesListModel
     let onSelect: (OnDemandService) -> Void
 
     init(model: OnDemandServicesListModel, onSelect: @escaping (OnDemandService) -> Void) {

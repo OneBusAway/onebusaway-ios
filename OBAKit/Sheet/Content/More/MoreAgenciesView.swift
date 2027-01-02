@@ -182,10 +182,10 @@ struct MoreAgencyRoutesView: View {
 }
 
 /// Hosts `OnDemandServicesListView` inside `MoreSheetView`'s `NavigationStack`,
-/// owning the model with `@StateObject` so parent sheet-stack rebuilds do not reset
+/// owning the model via `ViewModelOwner` so parent sheet-stack rebuilds do not reset
 /// loaded services back to the `.loading` spinner.
 struct MoreOnDemandServicesView: View {
-    @StateObject private var model: OnDemandServicesListModel
+    @StateObject private var modelOwner: ViewModelOwner<OnDemandServicesListModel>
     let onSelect: (OnDemandService) -> Void
 
     init(
@@ -194,16 +194,16 @@ struct MoreOnDemandServicesView: View {
         regionName: String?,
         onSelect: @escaping (OnDemandService) -> Void
     ) {
-        _model = StateObject(wrappedValue: OnDemandServicesListModel(
+        _modelOwner = StateObject(wrappedValue: ViewModelOwner(OnDemandServicesListModel(
             agencyID: agencyID,
             apiService: apiService,
             regionName: regionName
-        ))
+        )))
         self.onSelect = onSelect
     }
 
     var body: some View {
-        OnDemandServicesListView(model: model, onSelect: onSelect)
+        OnDemandServicesListView(model: modelOwner.viewModel, onSelect: onSelect)
             .navigationTitle(Text(Strings.onDemandListTitle))
             .navigationBarTitleDisplayMode(.inline)
     }

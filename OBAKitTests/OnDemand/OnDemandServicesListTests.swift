@@ -233,6 +233,31 @@ final class OnDemandServicesListTests: OBATestCase {
         host.rootView.onSelect(service)
         #expect(navigation.topViewController is OnDemandServiceViewController)
     }
+
+    // MARK: - Observation & Lifecycle
+
+    @Test func `Observation notifies state changes and skips unchanged reloads`() async {
+        stubCharlevoix(dataLoader)
+        let model = OnDemandServicesListModel(agencyID: "CC", apiService: restService, regionName: "Test")
+        let stateChanges = ObservedChangeCounter { _ = model.state }
+
+        await model.load()
+        #expect(stateChanges.count == 1)
+
+        // Reloading identical services must not trigger a redundant redraw.
+        await model.load()
+        #expect(stateChanges.count == 1)
+    }
+
+    @Test func `OnDemandServicesListModel deallocates cleanly`() {
+        weak let weakModel: OnDemandServicesListModel?
+        do {
+            let model = OnDemandServicesListModel(agencyID: "CC", apiService: restService, regionName: "Test")
+            weakModel = model
+            #expect(model.state == .loading)
+        }
+        #expect(weakModel == nil)
+    }
 }
 
 // swiftlint:enable force_cast
