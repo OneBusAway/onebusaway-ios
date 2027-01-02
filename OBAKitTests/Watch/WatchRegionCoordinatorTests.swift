@@ -74,15 +74,18 @@ final class WatchRegionCoordinatorTests: OBATestCase {
     private func makeCoordinator(
         regionsService: RegionsService,
         provider: StandaloneAPIServiceProvider,
-        onRegionChanged: (@MainActor (Region?) -> Void)? = nil
+        onRegionChanged: (@MainActor (Region?) -> Void)? = nil,
+        onComplicationDataChanged: (@MainActor () -> Void)? = nil
     ) -> WatchRegionCoordinator {
-        WatchRegionCoordinator(
+        let coordinator = WatchRegionCoordinator(
             regionsService: regionsService,
             apiServiceProvider: provider,
             bookmarkStore: bookmarkStore,
             userDefaults: userDefaults,
             onCurrentRegionChanged: onRegionChanged
         )
+        coordinator.onComplicationDataChanged = onComplicationDataChanged
+        return coordinator
     }
 
     private func makePayload(sequenceNumber: Int64, region: Region?, epoch: UUID = UUID()) throws -> WatchSyncPayload {
@@ -478,5 +481,114 @@ final class WatchRegionCoordinatorTests: OBATestCase {
         #expect(bookmarkStore.update(payload: try makePayload(sequenceNumber: 2, region: mtaNewYork)))
         #expect(coordinator.applySyncedRegionIfNeeded(mtaNewYork))
         #expect(coordinator.currentRegion?.regionIdentifier == mtaNewYork.regionIdentifier)
+    }
+
+    @Test func `complication change callback fires on both bookmark sync and region change`() throws {
+        userDefaults.removeObject(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let regionsService = makeRegionsService()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let pugetSound = Fixtures.pugetSoundRegion
+        let provider = makeProvider(regionsService)
+
+        var reloadCount = 0
+        let coordinator = makeCoordinator(
+            regionsService: regionsService,
+            provider: provider,
+            onComplicationDataChanged: {
+                reloadCount += 1
+            }
+        )
+        #expect(reloadCount == 0)
+
+        // Manual region change triggers complication refresh.
+        coordinator.selectRegionManually(tampa)
+        #expect(reloadCount == 1)
+
+        // Re-selecting the same region does not spuriously refresh.
+        coordinator.selectRegionManually(tampa)
+        #expect(reloadCount == 1)
+
+        // Switching to a different region triggers complication refresh.
+        coordinator.selectRegionManually(pugetSound)
+        #expect(reloadCount == 2)
+
+        // Bookmark sync with the same active region triggers complication refresh.
+        let epoch = UUID()
+        let firstSync = try makePayload(sequenceNumber: 1, region: pugetSound, epoch: epoch)
+        #expect(coordinator.applySyncedPayload(firstSync))
+        #expect(reloadCount == 3)
+
+        // A rejected/stale bookmark sync does not trigger a refresh.
+        let staleSync = try makePayload(sequenceNumber: 1, region: pugetSound, epoch: epoch)
+        #expect(!coordinator.applySyncedPayload(staleSync))
+        #expect(reloadCount == 3)
+
+        // A subsequent bookmark update triggers complication refresh again.
+        let secondSync = try makePayload(sequenceNumber: 2, region: pugetSound, epoch: epoch)
+        #expect(coordinator.applySyncedPayload(secondSync))
+        #expect(reloadCount == 4)
+    }
+
+    @Test func `complication change callback fires once when synced payload updates both bookmarks and region`() throws {
+        userDefaults.removeObject(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let regionsService = makeRegionsService()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let pugetSound = Fixtures.pugetSoundRegion
+        let provider = makeProvider(regionsService)
+
+        var reloadCount = 0
+        let coordinator = makeCoordinator(
+            regionsService: regionsService,
+            provider: provider,
+            onComplicationDataChanged: {
+                reloadCount += 1
+            }
+        )
+
+        let epoch = UUID()
+        let initialSync = try makePayload(sequenceNumber: 1, region: tampa, epoch: epoch)
+        #expect(coordinator.applySyncedPayload(initialSync))
+        #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+        #expect(reloadCount == 1)
+
+        // Switching synced region in a single payload fires once, not once for
+        // region change and again for bookmark update.
+        let regionSwitchSync = try makePayload(sequenceNumber: 2, region: pugetSound, epoch: epoch)
+        #expect(coordinator.applySyncedPayload(regionSwitchSync))
+        #expect(coordinator.currentRegion?.regionIdentifier == pugetSound.regionIdentifier)
+        #expect(reloadCount == 2)
+
+        // Moving outside all regions keeps Puget Sound via synced fallback, so no spurious refresh.
+        locationManager.location = outsideAllRegionsLocation()
+        #expect(coordinator.currentRegion?.regionIdentifier == pugetSound.regionIdentifier)
+        #expect(reloadCount == 2)
+    }
+
+    @Test func `complication change callback fires on automatic location region change and region clear`() {
+        let baseDate = Date(timeIntervalSinceNow: -300)
+        userDefaults.removeObject(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let regionsService = makeRegionsService()
+        let provider = makeProvider(regionsService)
+
+        var reloadCount = 0
+        let coordinator = makeCoordinator(
+            regionsService: regionsService,
+            provider: provider,
+            onComplicationDataChanged: {
+                reloadCount += 1
+            }
+        )
+        #expect(coordinator.currentRegion == nil)
+        #expect(reloadCount == 0)
+
+        // Entering Puget Sound selects a region and fires complication refresh.
+        locationManager.location = seattleLocation(timestamp: baseDate)
+        #expect(coordinator.currentRegion?.regionIdentifier == pugetSoundRegionIdentifier)
+        #expect(reloadCount == 1)
+
+        // Leaving all regions without a synced fallback clears the region and fires refresh.
+        locationManager.location = outsideAllRegionsLocation(timestamp: baseDate.addingTimeInterval(120))
+        #expect(coordinator.currentRegion == nil)
+        #expect(reloadCount == 2)
     }
 }

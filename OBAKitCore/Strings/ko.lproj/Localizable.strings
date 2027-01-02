@@ -947,3 +947,12 @@
 "bearing_formatter.nearest_stop_fmt" = "가장 가까운 정류장: %@";
 "bearing_formatter.nearby_stops_count_fmt" = "주변 정류장 %d개";
 "bearing_formatter.routes_count_fmt" = "노선 %d개";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "다음 출발";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "선택한 즐겨찾기의 다음 출발 시간을 표시합니다.";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "다음 정류장";

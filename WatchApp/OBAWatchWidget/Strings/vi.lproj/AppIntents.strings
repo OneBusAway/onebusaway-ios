@@ -1,0 +1,11 @@
+/* Configuration intent title */
+"watch_complication.intent.title" = "Chọn dấu trang";
+
+/* Configuration intent description */
+"watch_complication.intent.description" = "Chọn trạm đã lưu để hiển thị trên tiện ích mặt đồng hồ này.";
+
+/* Bookmark parameter title */
+"watch_complication.intent.bookmark_parameter" = "Dấu trang";
+
+/* Bookmark entity type name */
+"watch_complication.entity.type_name" = "Dấu trang";

@@ -106,6 +106,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     @ObservationIgnored private let appVersion: String
     @ObservationIgnored private let uuid: String
     @ObservationIgnored private let dataLoader: URLDataLoader
+    @ObservationIgnored private let reloadComplicationTimelines: @MainActor () -> Void
     @ObservationIgnored private var syncObserverTask: Task<Void, Never>?
     @ObservationIgnored private var sessionObserverTask: Task<Void, Never>?
     @ObservationIgnored private var deepLinkTask: Task<Void, Never>?
@@ -122,10 +123,12 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         extensionURLScheme: String? = nil,
         dataLoader: URLDataLoader = URLSession.shared,
         sessionBridge: WatchSessionBridge = .shared,
-        networkPathPolicy: NetworkPathPolicy? = nil
+        networkPathPolicy: NetworkPathPolicy? = nil,
+        reloadComplicationTimelines: @escaping @MainActor () -> Void = {}
     ) {
         self.locationService = locationService
         self.userDefaults = userDefaults
+        self.reloadComplicationTimelines = reloadComplicationTimelines
         if let injected = networkPathPolicy {
             self.networkPathPolicy = injected
             self.ownedNetworkPathPolicy = nil
@@ -205,9 +208,37 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
 
         let savedArrivalsStore = SavedArrivalsStore.appGroup(identifier: appGroupIdentifier) ?? .appDefault
         self.savedArrivalsStore = savedArrivalsStore
-        self.backgroundRefreshCoordinator = WatchBackgroundRefreshCoordinator(
+        self.backgroundRefreshCoordinator = Self.makeBackgroundRefreshCoordinator(
             userDefaults: userDefaults,
-            savedArrivals: savedArrivalsStore,
+            savedArrivals: savedArrivalsStore
+        )
+
+        super.init()
+
+        coordinator.onCurrentRegionChanged = { [weak self] region in
+            self?.currentRegion = region
+        }
+        coordinator.onComplicationDataChanged = { [weak self] in
+            self?.reloadComplicationTimelines()
+        }
+        coordinator.onRegionsListChanged = { [weak self] regions in
+            self?.availableRegions = regions
+        }
+        coordinator.onAutomaticSelectionChanged = { [weak self] value in
+            self?.isAutomaticRegionSelection = value
+        }
+        locationService.addDelegate(self)
+
+        startWatchSessionSync()
+    }
+
+    private static func makeBackgroundRefreshCoordinator(
+        userDefaults: UserDefaults,
+        savedArrivals: SavedArrivalsStore
+    ) -> WatchBackgroundRefreshCoordinator {
+        WatchBackgroundRefreshCoordinator(
+            userDefaults: userDefaults,
+            savedArrivals: savedArrivals,
             scheduleRefresh: { preferredDate, taskIdentifier in
                 Task { @MainActor in
                     // WatchKit routes `.backgroundTask(.appRefresh(id))` only when `userInfo`
@@ -223,21 +254,6 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
                 }
             }
         )
-
-        super.init()
-
-        coordinator.onCurrentRegionChanged = { [weak self] region in
-            self?.currentRegion = region
-        }
-        coordinator.onRegionsListChanged = { [weak self] regions in
-            self?.availableRegions = regions
-        }
-        coordinator.onAutomaticSelectionChanged = { [weak self] value in
-            self?.isAutomaticRegionSelection = value
-        }
-        locationService.addDelegate(self)
-
-        startWatchSessionSync()
     }
 
     deinit {
@@ -289,7 +305,9 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
 
     /// Builds the host from `Bundle.main`'s `OBAKitConfig`, the way an app's
     /// `watch.yml` configures it.
-    public static func fromMainBundle() -> WatchAppHost {
+    public static func fromMainBundle(
+        reloadComplicationTimelines: @escaping @MainActor () -> Void = {}
+    ) -> WatchAppHost {
         let bundle = Bundle.main
         guard
             let appGroup = bundle.appGroup,
@@ -315,7 +333,8 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
             apiKey: apiKey,
             appVersion: bundle.appVersion,
             appGroupIdentifier: appGroup,
-            extensionURLScheme: bundle.extensionURLScheme
+            extensionURLScheme: bundle.extensionURLScheme,
+            reloadComplicationTimelines: reloadComplicationTimelines
         )
         UNUserNotificationCenter.current().delegate = host.notificationDelegate
         return host

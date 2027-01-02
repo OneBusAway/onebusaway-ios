@@ -10,6 +10,7 @@
 import SwiftUI
 import OBAKitCore
 import OBAKitWatch
+import WidgetKit
 
 /// The thin, white-label shell. Everything with a branch in it lives in
 /// OBAKitWatch (views, host) or OBAKitCore (logic); an app opts in through its
@@ -17,7 +18,10 @@ import OBAKitWatch
 @main
 struct WatchApp: App {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var host = WatchAppHost.fromMainBundle()
+    @State private var host = WatchAppHost.fromMainBundle {
+        WidgetCenter.shared.reloadAllTimelines()
+        WidgetCenter.shared.invalidateConfigurationRecommendations()
+    }
 
     var body: some Scene {
         let host = self.host

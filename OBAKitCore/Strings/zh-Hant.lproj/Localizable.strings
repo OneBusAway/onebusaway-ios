@@ -947,3 +947,12 @@
 "bearing_formatter.nearest_stop_fmt" = "最近站點：%@";
 "bearing_formatter.nearby_stops_count_fmt" = "附近 %d 個站點";
 "bearing_formatter.routes_count_fmt" = "%d 條路線";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "下一班發車";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "顯示所選書籤的下一班發車時間。";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "下一站";

@@ -1,0 +1,11 @@
+/* Configuration intent title */
+"watch_complication.intent.title" = "Selecionar favorito";
+
+/* Configuration intent description */
+"watch_complication.intent.description" = "Escolha qual parada favorita exibir nesta complicação.";
+
+/* Bookmark parameter title */
+"watch_complication.intent.bookmark_parameter" = "Favorito";
+
+/* Bookmark entity type name */
+"watch_complication.entity.type_name" = "Favorito";
