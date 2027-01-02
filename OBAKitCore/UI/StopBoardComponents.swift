@@ -63,21 +63,28 @@ public struct StopBoardDepartureItem: Identifiable, Equatable, Sendable {
     public init(arrivalDeparture: ArrivalDeparture, formatters: Formatters, now: Date) {
         let route = arrivalDeparture.routeShortName
         let headsign = arrivalDeparture.tripHeadsign
-        let countdown = Self.dimmedCountdownText(
-            for: arrivalDeparture.arrivalDepartureDate,
-            formatters: formatters,
-            now: now,
-            defaultText: formatters.shortFormattedTime(until: arrivalDeparture, now: now)
+        let departureDate = arrivalDeparture.departureDate
+        let countdown = Self.countdownSnapshot(for: departureDate, at: now, locale: formatters.locale)
+        let clock = formatters.formattedClockTime(departureDate)
+        let minutes = Int(floor(departureDate.timeIntervalSince(now) / 60.0))
+        let temporalState = Self.temporalState(forMinutes: minutes)
+        let explanation = formatters.explanationForArrivalDeparture(
+            tempuraState: temporalState,
+            arrivalDepartureStatus: .departing,
+            arrivalDepartureMinutes: minutes
         )
-        let clock = formatters.formattedClockTime(arrivalDeparture.arrivalDepartureDate)
-        let explanation = formatters.explanation(from: arrivalDeparture, now: now)
-        let deviation = formatters.deviationLabel(for: arrivalDeparture, now: now)
+        let deviation = formatters.deviationLabel(
+            scheduleStatus: arrivalDeparture.scheduleStatus,
+            temporalState: temporalState,
+            arrivalDepartureStatus: .departing,
+            scheduleDeviation: arrivalDeparture.deviationFromScheduleInMinutes
+        )
 
         self.init(
-            id: "\(arrivalDeparture.tripID)-\(Int64(arrivalDeparture.arrivalDepartureDate.timeIntervalSince1970))",
+            id: "\(arrivalDeparture.tripID)-\(Int64(departureDate.timeIntervalSince1970))",
             routeName: route,
             headsign: headsign,
-            departureDate: arrivalDeparture.arrivalDepartureDate,
+            departureDate: departureDate,
             countdownText: countdown,
             clockTimeText: clock,
             scheduleStatus: arrivalDeparture.scheduleStatus,
@@ -90,12 +97,7 @@ public struct StopBoardDepartureItem: Identifiable, Equatable, Sendable {
         let routeName = scheduledDeparture.route?.shortName ?? scheduledDeparture.routeID
         let minutes = scheduledDeparture.minutes(from: now)
         let temporalState = Self.temporalState(forMinutes: minutes)
-        let countdown = Self.dimmedCountdownText(
-            for: scheduledDeparture.date,
-            formatters: formatters,
-            now: now,
-            defaultText: formatters.shortFormattedTime(untilMinutes: minutes, temporalState: temporalState)
-        )
+        let countdown = Self.countdownSnapshot(for: scheduledDeparture.date, at: now, locale: formatters.locale)
         let clock = formatters.timeFormatter.string(from: scheduledDeparture.date)
         let explanation = formatters.explanationForArrivalDeparture(
             tempuraState: temporalState,
@@ -116,17 +118,22 @@ public struct StopBoardDepartureItem: Identifiable, Equatable, Sendable {
         )
     }
 
-    private static func dimmedCountdownText(
-        for date: Date,
-        formatters: Formatters,
-        now: Date,
-        defaultText: String
-    ) -> String {
-        let remaining = date.timeIntervalSince(now)
-        if remaining > 0, remaining < 60 {
-            return formatters.shortFormattedTime(untilMinutes: 0, temporalState: .present)
+    /// `true` when less than a full minute remains before departure (shown as "NOW").
+    public func isArrivingNow(at now: Date) -> Bool {
+        departureDate.timeIntervalSince(now) < 60.0
+    }
+
+    /// Static countdown string for dimmed Always-On rendering and the final `"NOW"` minute,
+    /// using `TickingCountdownText.snapshot` to stay aligned with `ComplicationPresentation`.
+    public func countdownSnapshot(at now: Date, locale: Locale) -> String {
+        Self.countdownSnapshot(for: departureDate, at: now, locale: locale)
+    }
+
+    public static func countdownSnapshot(for departureDate: Date, at now: Date, locale: Locale) -> String {
+        if departureDate.timeIntervalSince(now) < 60.0 {
+            return TripCountdownFormatStyle(departure: departureDate, locale: locale).format(now)
         }
-        return defaultText
+        return TickingCountdownText.snapshot(departure: departureDate, now: now, locale: locale)
     }
 
     private static func temporalState(forMinutes minutes: Int) -> TemporalState {
@@ -137,78 +144,6 @@ public struct StopBoardDepartureItem: Identifiable, Equatable, Sendable {
         } else {
             return .future
         }
-    }
-}
-
-/// Plans timeline entries for `StopBoardWidget` so lit screens tick continuously and
-/// dimmed Always-On screens advance minute-by-minute plus 59s "NOW" boundaries
-/// without exceeding WidgetKit's daily reload budget or 64-entry cap.
-public struct StopBoardTimelinePlanner: Sendable {
-    public struct Plan: Equatable, Sendable {
-        public let entryDates: [Date]
-        public let reloadDate: Date
-    }
-
-    static let reloadIntervalWithDepartures: TimeInterval = 30 * 60
-    static let reloadIntervalWithoutDepartures: TimeInterval = 60 * 60
-    static let preDepartureNowLeadTime: TimeInterval = 59
-    public static let defaultMaximumEntries = 64
-
-    private let maximumEntries: Int
-
-    public init(maximumEntries: Int = defaultMaximumEntries) {
-        self.maximumEntries = max(1, maximumEntries)
-    }
-
-    /// Builds strictly monotonic entry dates combining departure instants,
-    /// 59-second pre-departure "NOW" instants, and 1-minute Always-On ticks inside the reload window.
-    ///
-    /// When more than `maximumEntries` entries are needed before the standard reload horizon,
-    /// `reloadDate` pulls in to the last emitted entry so busy stops do not go stale on departed buses.
-    public func plan(liveDates: [Date], scheduledDates: [Date], now: Date) -> Plan {
-        let allDepartures = Set((liveDates + scheduledDates).filter { $0 > now }).sorted()
-        let interval = allDepartures.isEmpty ? Self.reloadIntervalWithoutDepartures : Self.reloadIntervalWithDepartures
-        let reloadDate = now.addingTimeInterval(interval)
-
-        var candidates = Set<Date>()
-        candidates.insert(now)
-
-        for dep in allDepartures where dep < reloadDate {
-            candidates.insert(dep)
-            let preNow = dep.addingTimeInterval(-Self.preDepartureNowLeadTime)
-            if preNow > now && preNow < reloadDate {
-                candidates.insert(preNow)
-            }
-        }
-
-        // Fill per-minute ticks across the active reload horizon so dimmed Always-On
-        // screens update countdown minutes smoothly between departures.
-        if !allDepartures.isEmpty {
-            let minuteStep: TimeInterval = 60
-            var tick = now.addingTimeInterval(minuteStep)
-            while tick < reloadDate && candidates.count < maximumEntries {
-                candidates.insert(tick)
-                tick = tick.addingTimeInterval(minuteStep)
-            }
-        }
-
-        let sortedAll = candidates.sorted()
-        let sorted = Array(sortedAll.prefix(maximumEntries))
-        let effectiveReloadDate: Date
-        if sortedAll.count > maximumEntries, let lastEntry = sorted.last, lastEntry > now {
-            effectiveReloadDate = lastEntry
-        } else {
-            effectiveReloadDate = reloadDate
-        }
-        return Plan(entryDates: sorted, reloadDate: effectiveReloadDate)
-    }
-
-    public static func visibleDepartures(_ departures: [ArrivalDeparture], at date: Date) -> [ArrivalDeparture] {
-        WidgetTimelinePlanner.departures(departures, visibleAt: date)
-    }
-
-    public static func visibleScheduledDepartures(_ scheduled: [ScheduledDeparture], at date: Date) -> [ScheduledDeparture] {
-        scheduled.filter { $0.date > date }
     }
 }
 
@@ -392,12 +327,6 @@ public struct StopBoardPresentation: Equatable, Sendable {
         isStale: Bool = false,
         savedAt: Date? = nil
     ) {
-        let offlineLabel = Self.makeOfflineAccessibilityLabel(
-            isStale: isStale || (bookmark != nil && (departures ?? []).allSatisfy { $0.arrivalDepartureDate <= now } && !(scheduledDepartures ?? []).filter { $0.date > now }.isEmpty),
-            savedAt: savedAt,
-            formatters: formatters
-        )
-
         guard let bookmark else {
             self.init(
                 title: emptyTitle,
@@ -407,14 +336,17 @@ public struct StopBoardPresentation: Equatable, Sendable {
                 isEmptyState: true,
                 isStale: isStale,
                 savedAt: savedAt,
-                offlineAccessibilityLabel: offlineLabel
+                offlineAccessibilityLabel: Self.makeOfflineAccessibilityLabel(
+                    isStale: isStale,
+                    savedAt: savedAt,
+                    formatters: formatters
+                )
             )
             return
         }
 
-        let liveItems = (departures ?? [])
-            .filter { $0.arrivalDepartureDate > now }
-            .sorted { $0.arrivalDepartureDate < $1.arrivalDepartureDate }
+        let liveItems = WidgetTimelinePlanner.boardableDepartures(departures ?? [], visibleAt: now)
+            .sorted { $0.departureDate < $1.departureDate }
             .prefix(3)
             .map { StopBoardDepartureItem(arrivalDeparture: $0, formatters: formatters, now: now) }
 
@@ -553,8 +485,8 @@ public struct StopBoardContentView: View {
         font: Font,
         color: Color
     ) -> some View {
-        if isLuminanceReduced {
-            Text(verbatim: item.countdownText)
+        if isLuminanceReduced || item.isArrivingNow(at: referenceDate) {
+            Text(verbatim: item.countdownSnapshot(at: referenceDate, locale: locale))
                 .font(font)
                 .monospacedDigit()
                 .foregroundStyle(color)
@@ -643,7 +575,9 @@ public struct StopBoardContentView: View {
             VStack(alignment: .trailing, spacing: 1) {
                 countdownBadge(for: primary)
 
-                let upcoming = presentation.sameRouteUpcomingDepartures.map(\.countdownText)
+                let upcoming = presentation.sameRouteUpcomingDepartures.map {
+                    $0.countdownSnapshot(at: referenceDate, locale: locale)
+                }
                 if !upcoming.isEmpty {
                     Text(upcoming.joined(separator: ", "))
                         .font(.caption2)
@@ -787,11 +721,11 @@ public struct StopBoardContentView: View {
                 .accessibilityHidden(true)
 
             if let primary = presentation.primaryDeparture {
-                if isLuminanceReduced {
-                    Text(verbatim: "\(primary.routeName) · \(primary.countdownText)")
+                if isLuminanceReduced || primary.isArrivingNow(at: referenceDate) {
+                    Text(verbatim: "\(primary.routeName) · \(primary.countdownSnapshot(at: referenceDate, locale: locale))")
                 } else {
                     Text(verbatim: "\(primary.routeName) · ")
-                        + Text(.dateRange(endingAt: primary.departureDate), format: TickingCountdownText.visibleFormat(locale: locale))
+                        + Text(.currentDate, format: TickingCountdownText.tickingFormat(departure: primary.departureDate, locale: locale))
                 }
             } else if presentation.isEmptyState, let inlineEmptyText = presentation.inlineEmptyText {
                 Text(verbatim: inlineEmptyText)

@@ -189,36 +189,160 @@ struct WidgetAccessoryComplicationTests {
         #expect(presentation.primaryDeparture?.departureDate == upcomingScheduled.date)
     }
 
-    @Test func `Timeline planner adds 59s pre-NOW boundary and minute ticks up to 64-entry cap and reloads at last entry when capped`() {
-        let departure = now.addingTimeInterval(25 * 60)
-        let plan = StopBoardTimelinePlanner().plan(
-            liveDates: [departure],
-            scheduledDates: [],
-            now: now
+    private func makeArrivalDeparture(
+        scheduledArrivalOffset: TimeInterval,
+        scheduledDepartureOffset: TimeInterval,
+        departureEnabled: Bool = true,
+        stopSequence: Int = 5,
+        routeShortName: String = "44",
+        tripID: String = "trip_1"
+    ) throws -> ArrivalDeparture {
+        let arrivalSec = Int(now.addingTimeInterval(scheduledArrivalOffset).timeIntervalSinceReferenceDate)
+        let departureSec = Int(now.addingTimeInterval(scheduledDepartureOffset).timeIntervalSinceReferenceDate)
+        let dictionary: [String: Any] = [
+            "arrivalEnabled": true,
+            "blockTripSequence": 1,
+            "departureEnabled": departureEnabled,
+            "distanceFromStop": 100.0,
+            "lastUpdateTime": arrivalSec,
+            "numberOfStopsAway": 1,
+            "predicted": false,
+            "routeId": "1_\(routeShortName)",
+            "routeShortName": routeShortName,
+            "scheduledArrivalTime": arrivalSec,
+            "scheduledDepartureTime": departureSec,
+            "serviceDate": arrivalSec,
+            "situationIds": [],
+            "status": "SCHEDULED",
+            "stopId": "stop_1",
+            "stopSequence": stopSequence,
+            "tripHeadsign": "Ballard",
+            "tripId": tripID,
+            "vehicleId": "vehicle_1"
+        ]
+        return try Fixtures.dictionaryToModel(type: ArrivalDeparture.self, dictionary: dictionary)
+    }
+
+    @Test func `Filters out arrival-only trips and uses departureDate for layover stops`() throws {
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(
+            name: "Layover Stop",
+            regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier,
+            stop: stop
+        )
+        let arrivalOnly = try makeArrivalDeparture(
+            scheduledArrivalOffset: 2 * 60,
+            scheduledDepartureOffset: 2 * 60,
+            departureEnabled: false,
+            routeShortName: "10",
+            tripID: "drop_off_only"
+        )
+        let layoverBoardable = try makeArrivalDeparture(
+            scheduledArrivalOffset: -60,
+            scheduledDepartureOffset: 5 * 60 + 20,
+            departureEnabled: true,
+            stopSequence: 5,
+            routeShortName: "44",
+            tripID: "layover_boardable"
         )
 
+        let presentation = StopBoardPresentation(
+            bookmark: bookmark,
+            departures: [arrivalOnly, layoverBoardable],
+            scheduledDepartures: nil,
+            formatters: Self.formatters,
+            now: now,
+            emptyTitle: "Stop Departures Board",
+            fallbackMessage: "No departures"
+        )
+
+        #expect(presentation.departures.count == 1)
+        let item = try #require(presentation.primaryDeparture)
+        #expect(item.routeName == "44")
+        #expect(item.departureDate == layoverBoardable.departureDate)
+        #expect(item.countdownSnapshot(at: now, locale: Self.formatters.locale) == "5m")
+
+        // When only arrival-only trips exist live, fall back to upcoming scheduled departures.
+        let scheduled = ScheduledDeparture(
+            tripID: "sched_fallback",
+            routeID: "1_44",
+            tripHeadsign: "Ballard",
+            route: nil,
+            date: now.addingTimeInterval(12 * 60)
+        )
+        let fallbackPresentation = StopBoardPresentation(
+            bookmark: bookmark,
+            departures: [arrivalOnly],
+            scheduledDepartures: [scheduled],
+            formatters: Self.formatters,
+            now: now,
+            emptyTitle: "Stop Departures Board",
+            fallbackMessage: "No departures"
+        )
+        #expect(fallbackPresentation.departures.count == 1)
+        #expect(fallbackPresentation.primaryDeparture?.departureDate == scheduled.date)
+        #expect(fallbackPresentation.isStale)
+    }
+
+    @Test func `Dimmed countdown snapshots use TickingCountdownText snapshot and localized NOW under a minute`() {
+        let locale = Locale(identifier: "en_US")
+        let futureDate = now.addingTimeInterval(8 * 60 + 30)
+        let imminentDate = now.addingTimeInterval(59)
+        let expectedNow = Bundle.obaKitCore.localizedString(forKey: "stop_page.countdown.now", value: "NOW", table: nil)
+
+        #expect(
+            StopBoardDepartureItem.countdownSnapshot(for: futureDate, at: now, locale: locale)
+                == TickingCountdownText.snapshot(departure: futureDate, now: now, locale: locale)
+        )
+        #expect(StopBoardDepartureItem.countdownSnapshot(for: futureDate, at: now, locale: locale) == "8m")
+        #expect(StopBoardDepartureItem.countdownSnapshot(for: imminentDate, at: now, locale: locale) == expectedNow)
+    }
+
+    @Test func `Stop board timeline uses CountdownTimelinePlanner with boardable departure dates`() throws {
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(
+            name: "15th & Galer",
+            regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier,
+            stop: stop
+        )
+        let arrivalOnly = try makeArrivalDeparture(
+            scheduledArrivalOffset: 2 * 60,
+            scheduledDepartureOffset: 2 * 60,
+            departureEnabled: false,
+            routeShortName: "10",
+            tripID: "drop_off_only"
+        )
+        let firstBoardable = try makeArrivalDeparture(
+            scheduledArrivalOffset: 4 * 60 + 30,
+            scheduledDepartureOffset: 4 * 60 + 30,
+            departureEnabled: true,
+            routeShortName: "44",
+            tripID: "first_boardable"
+        )
+        let scheduledAfterCutoff = ScheduledDeparture(
+            tripID: "sched_after",
+            routeID: "1_8",
+            tripHeadsign: "Seattle Center",
+            route: nil,
+            date: now.addingTimeInterval(9 * 60 + 15)
+        )
+
+        let plannedDates = WidgetTimelinePlanner.plannedBoardableDepartureDates(
+            departures: [bookmark.id: [arrivalOnly, firstBoardable]],
+            scheduledDepartures: [bookmark.id: [scheduledAfterCutoff]],
+            after: now
+        )
+        #expect(plannedDates == [firstBoardable.departureDate, scheduledAfterCutoff.date])
+
+        let plan = CountdownTimelinePlanner().plan(departureDates: plannedDates, now: now)
+        let expectedNowTick = firstBoardable.departureDate.addingTimeInterval(-59)
+        let expectedMinuteTick = firstBoardable.departureDate.addingTimeInterval(-59 - 60)
         #expect(plan.entryDates.first == now)
-        #expect(plan.entryDates.contains(departure))
-        #expect(plan.entryDates.contains(departure.addingTimeInterval(-59)))
-        #expect(plan.entryDates.contains(now.addingTimeInterval(60)))
-        #expect(plan.entryDates.count <= 64)
+        #expect(plan.entryDates.contains(expectedMinuteTick))
+        #expect(plan.entryDates.contains(expectedNowTick))
+        #expect(plan.entryDates.contains(firstBoardable.departureDate))
+        #expect(plan.entryDates.contains(scheduledAfterCutoff.date))
         #expect(plan.reloadDate == now.addingTimeInterval(30 * 60))
-
-        // Verify strict monotonic increasing timestamps.
-        for pair in zip(plan.entryDates, plan.entryDates.dropFirst()) {
-            #expect(pair.0 < pair.1)
-        }
-
-        // Busy stop with > 64 boundaries caps at 64 entries and pulls reloadDate in to the last emitted entry.
-        let busyDepartures = (1...35).map { now.addingTimeInterval(Double($0) * 45) }
-        let busyPlan = StopBoardTimelinePlanner().plan(
-            liveDates: busyDepartures,
-            scheduledDates: [],
-            now: now
-        )
-        #expect(busyPlan.entryDates.count == 64)
-        #expect(busyPlan.reloadDate == busyPlan.entryDates.last)
-        #expect(busyPlan.reloadDate < now.addingTimeInterval(30 * 60))
     }
 
     @Test func `Fallback message distinguishes live empty fetches from failed or offline-depleted caches`() {

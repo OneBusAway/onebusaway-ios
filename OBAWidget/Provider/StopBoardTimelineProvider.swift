@@ -51,15 +51,16 @@ struct StopBoardTimelineProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: SelectStopBoardBookmarkIntent, in context: Context) async -> StopBoardEntry {
+        let now = Date()
         let content = context.isPreview
             ? dataProvider.localStopBoard(bookmarkID: configuration.bookmark?.id)
             : await dataProvider.loadStopBoard(bookmarkID: configuration.bookmark?.id)
 
         return StopBoardEntry(
-            date: .now,
+            date: now,
             bookmark: content.bookmark,
-            departures: content.departures,
-            scheduledDepartures: content.scheduledDepartures,
+            departures: WidgetTimelinePlanner.boardableDepartures(content.departures, visibleAt: now),
+            scheduledDepartures: content.scheduledDepartures.filter { $0.date > now },
             savedAt: content.savedAt,
             hasLoadedDepartures: content.hasLoadedDepartures,
             isMissingSelection: content.isMissingSelection
@@ -70,18 +71,25 @@ struct StopBoardTimelineProvider: AppIntentTimelineProvider {
         let content = await dataProvider.loadStopBoard(bookmarkID: configuration.bookmark?.id)
         let now = Date()
 
-        let plan = StopBoardTimelinePlanner().plan(
-            liveDates: content.departures.map(\.arrivalDepartureDate),
-            scheduledDates: content.scheduledDepartures.map(\.date),
-            now: now
-        )
+        let departureDates: [Date]
+        if let bookmark = content.bookmark {
+            departureDates = WidgetTimelinePlanner.plannedBoardableDepartureDates(
+                departures: [bookmark.id: content.departures],
+                scheduledDepartures: [bookmark.id: content.scheduledDepartures],
+                after: now
+            )
+        } else {
+            departureDates = []
+        }
+
+        let plan = CountdownTimelinePlanner().plan(departureDates: departureDates, now: now)
 
         let entries = plan.entryDates.map { date in
             StopBoardEntry(
                 date: date,
                 bookmark: content.bookmark,
-                departures: StopBoardTimelinePlanner.visibleDepartures(content.departures, at: date),
-                scheduledDepartures: StopBoardTimelinePlanner.visibleScheduledDepartures(content.scheduledDepartures, at: date),
+                departures: WidgetTimelinePlanner.boardableDepartures(content.departures, visibleAt: date),
+                scheduledDepartures: content.scheduledDepartures.filter { $0.date > date },
                 savedAt: content.savedAt,
                 hasLoadedDepartures: content.hasLoadedDepartures,
                 isMissingSelection: content.isMissingSelection
