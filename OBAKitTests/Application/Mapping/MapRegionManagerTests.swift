@@ -1117,6 +1117,152 @@ final class MapRegionManagerTests: OBATestCase {
         await poll(until: { dataLoader.gatedRequestWasCancelled != nil }, "the held route search never resumed")
         #expect(dataLoader.gatedRequestWasCancelled == true)
     }
+
+    // MARK: - Cross-Region Stop Fetch Isolation
+
+    private func makeSwitchableSeattleApplication(dataLoader: MockDataLoader, retryPolicy: RetryPolicy = .disabled) -> Application {
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.tampaRegion.OBABaseURL)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+
+        let locManager = MockAuthorizedLocationManager(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        )
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = makeAppConfig(
+            regionsBaseURL: regionsURL,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            userDefaults: userDefaults,
+            analytics: AnalyticsMock(),
+            queue: queue,
+            locationService: locationService,
+            bundledRegionsFilePath: regionsFilePath,
+            regionsAPIPath: regionsPath,
+            dataLoader: dataLoader,
+            stopCacheDatabase: makeStopCacheDatabase(),
+            retryPolicy: retryPolicy
+        )
+        let application = Application(config: config)
+        application.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        return application
+    }
+
+    @Test @MainActor
+    func `Region switch during in-flight requestStops does not poison new region cache or publish stale stops`() async throws {
+        let dataLoader = StopsGatedMockDataLoader(testName: name)
+        defer { dataLoader.gate.release() }
+
+        let application = makeSwitchableSeattleApplication(dataLoader: dataLoader)
+        let repository = try #require(application.stopCacheRepository)
+        let mgr = MapRegionManager(application: application)
+        let seattleRegion = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.653, longitude: -122.308),
+            latitudinalMeters: 8000,
+            longitudinalMeters: 8000
+        )
+
+        let staleTask = Task {
+            await mgr.requestStops(in: seattleRegion)
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        application.regionsService.currentRegion = Fixtures.tampaRegion
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(mgr.stops.isEmpty)
+        let tampaStops = repository.stopsInRegion(
+            minLat: 47.0,
+            maxLat: 48.0,
+            minLon: -123.0,
+            maxLon: -122.0,
+            regionId: Fixtures.tampaRegion.regionIdentifier,
+            limit: 100
+        )
+        #expect(tampaStops.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Region switch during in-flight scheduleStopsRequest cancels fetch and does not poison new region cache`() async throws {
+        let dataLoader = RouteSearchGatedMockDataLoader(testName: name, gating: "/api/where/stops-for-location")
+        defer { dataLoader.gate.release() }
+
+        let application = makeSwitchableSeattleApplication(dataLoader: dataLoader)
+        let repository = try #require(application.stopCacheRepository)
+        let mgr = MapRegionManager(application: application)
+        let seattleRegion = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.653, longitude: -122.308),
+            latitudinalMeters: 8000,
+            longitudinalMeters: 8000
+        )
+
+        mgr.scheduleStopsRequest(in: seattleRegion)
+        let scheduledTask = try #require(mgr.cameraCoordinator.pendingStopsRequestTask)
+        await dataLoader.gate.waitUntilEntered()
+
+        application.regionsService.currentRegion = Fixtures.tampaRegion
+
+        dataLoader.gate.release()
+        await scheduledTask.value
+
+        #expect(dataLoader.gatedRequestWasCancelled == true)
+        #expect(mgr.stops.isEmpty)
+        let tampaStops = repository.stopsInRegion(
+            minLat: 47.0,
+            maxLat: 48.0,
+            minLon: -123.0,
+            maxLon: -122.0,
+            regionId: Fixtures.tampaRegion.regionIdentifier,
+            limit: 100
+        )
+        #expect(tampaStops.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Region switch during failing requestStops suppresses stale error and cross-region cache fallback`() async throws {
+        let dataLoader = StopsGatedMockDataLoader(testName: name, firstRequestOverride: (data: Data(), statusCode: 500))
+        defer { dataLoader.gate.release() }
+
+        let application = makeSwitchableSeattleApplication(dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let repository = try #require(application.stopCacheRepository)
+        let mgr = MapRegionManager(application: application)
+        let seattleRegion = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.653, longitude: -122.308),
+            latitudinalMeters: 8000,
+            longitudinalMeters: 8000
+        )
+
+        // Seed a stop under Tampa's regionId at Seattle coordinates to prove a stale Puget Sound
+        // error cannot fall back to querying the new region's cache.
+        let sentinelStop = Stop(
+            id: "tampa_sentinel",
+            name: "Sentinel",
+            location: CLLocation(latitude: 47.653, longitude: -122.308)
+        )
+        repository.saveStops([sentinelStop], regionId: Fixtures.tampaRegion.regionIdentifier)
+
+        let staleTask = Task {
+            await mgr.requestStops(in: seattleRegion)
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        application.regionsService.currentRegion = Fixtures.tampaRegion
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(mgr.stops.isEmpty)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
 }
 
 private nonisolated final class RouteSearchGate: @unchecked Sendable {

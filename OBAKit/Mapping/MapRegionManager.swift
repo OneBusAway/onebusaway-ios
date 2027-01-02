@@ -673,6 +673,8 @@ public class MapRegionManager: NSObject,
     }
 
     public func regionsService(_ service: RegionsService, updatedRegion region: Region) {
+        cameraCoordinator.cancelUIKitStopsRequest()
+        cameraCoordinator.cancelScheduledStopsRequest()
         cameraCoordinator.frameRegion(region)
     }
 
