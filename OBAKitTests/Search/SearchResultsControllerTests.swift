@@ -398,6 +398,7 @@ final class SearchResultsControllerTests: OBATestCase {
         loader.gate.release()
         await task.value
 
+        #expect(controller.viewModel.vehicleSearchResponse == nil)
         #expect(application.mapRegionManager.searchResponse == nil)
         #expect(!isLoading(try #require(rows(controller).first)))
         #expect(errorRow(controller) == nil)
@@ -433,6 +434,7 @@ final class SearchResultsControllerTests: OBATestCase {
         loader.gate.release()
         await task.value
 
+        #expect(controller.viewModel.vehicleSearchResponse == nil)
         let finalResult = try #require(application.mapRegionManager.searchResponse?.results.first)
         #expect(!(finalResult is VehicleStatus))
         #expect(!isLoading(try #require(rows(controller).first)))

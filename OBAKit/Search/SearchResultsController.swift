@@ -19,7 +19,7 @@ public class SearchResultsController: UIViewController, AppContext {
 
     let application: Application
 
-    private let viewModel: SearchViewModel
+    let viewModel: SearchViewModel
 
     private(set) var vehicleResponseObservation: Task<Void, Never>?
     private(set) var activeVehicleTask: Task<Void, Never>?
