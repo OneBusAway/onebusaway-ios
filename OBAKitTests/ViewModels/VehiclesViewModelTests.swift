@@ -7,7 +7,6 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import Foundation
 import Testing
 import CoreLocation
@@ -446,11 +445,7 @@ final class VehiclesViewModelTests: OBATestCase {
         try disableAllAgencies(in: app)
         let viewModel = VehiclesViewModel(application: app)
 
-        var publishedErrors: [Error] = []
-        let cancellable = viewModel.$error
-            .compactMap { $0 }
-            .sink { publishedErrors.append($0) }
-        defer { cancellable.cancel() }
+        let errorChanges = ObservedChangeCounter { _ = viewModel.error }
 
         let initialFetch = Task { await viewModel.fetchVehicles() }
         await gate.waitForRequest()
@@ -464,7 +459,7 @@ final class VehiclesViewModelTests: OBATestCase {
 
         await initialFetch.value
 
-        #expect(publishedErrors.isEmpty)
+        #expect(errorChanges.count == 0)
         #expect(viewModel.error == nil)
         #expect(viewModel.hasLoadedAgencies)
     }
@@ -541,5 +536,36 @@ final class VehiclesViewModelTests: OBATestCase {
         let viewModel = VehiclesViewModel(application: app)
 
         viewModel.stopAutoRefresh()
+    }
+
+    // MARK: - Observation
+
+    @Test @MainActor
+    func `Agency filter toggles notify filter observers without redrawing cameraPosition`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        try stubVehicleFeeds(on: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        try disableAllAgencies(in: app)
+        let viewModel = VehiclesViewModel(application: app)
+        let hasLoadedChanges = ObservedChangeCounter { _ = viewModel.hasLoadedAgencies }
+
+        await viewModel.fetchVehicles()
+        #expect(viewModel.hasLoadedAgencies)
+        #expect(hasLoadedChanges.count >= 1)
+
+        let filterChanges = ObservedChangeCounter {
+            _ = viewModel.isAgencyEnabled("1")
+            _ = viewModel.allAgenciesEnabled
+            _ = viewModel.enabledAgencyCount
+        }
+        let cameraChanges = ObservedChangeCounter { _ = viewModel.cameraPosition }
+
+        viewModel.setAgencyEnabled(true, agencyID: "1")
+        #expect(filterChanges.count == 1)
+        #expect(cameraChanges.count == 0)
+
+        viewModel.toggleAllAgencies()
+        #expect(filterChanges.count == 2)
+        #expect(cameraChanges.count == 0)
     }
 }

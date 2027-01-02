@@ -11,7 +11,7 @@ import SwiftUI
 
 /// A sheet that displays the status of each agency's vehicle feed with filter toggles
 struct FeedStatusSheet: View {
-    @ObservedObject var viewModel: VehiclesViewModel
+    let viewModel: VehiclesViewModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
