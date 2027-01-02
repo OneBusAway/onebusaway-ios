@@ -324,6 +324,28 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
 
     // MARK: - Equality
 
+    private static func locationsEqual(_ lhs: CLLocation?, _ rhs: CLLocation?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            return true
+        case let (lhs?, rhs?):
+            return lhs.coordinate.latitude == rhs.coordinate.latitude &&
+                lhs.coordinate.longitude == rhs.coordinate.longitude
+        default:
+            return false
+        }
+    }
+
+    private static func combineLocation(_ location: CLLocation?, into hasher: inout Hasher) {
+        if let location {
+            hasher.combine(true)
+            hasher.combine(location.coordinate.latitude)
+            hasher.combine(location.coordinate.longitude)
+        } else {
+            hasher.combine(false)
+        }
+    }
+
     public override func isEqual(_ object: Any?) -> Bool {
         guard let rhs = object as? TripStatus else { return false }
         return
@@ -337,7 +359,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
             frequency == rhs.frequency &&
             isRealTime == rhs.isRealTime &&
             lastKnownDistanceAlongTrip == rhs.lastKnownDistanceAlongTrip &&
-            lastKnownLocation == rhs.lastKnownLocation &&
+            Self.locationsEqual(lastKnownLocation, rhs.lastKnownLocation) &&
             lastKnownOrientation == rhs.lastKnownOrientation &&
             lastLocationUpdateTime == rhs.lastLocationUpdateTime &&
             lastUpdate == rhs.lastUpdate &&
@@ -347,7 +369,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
             occupancyStatus == rhs.occupancyStatus &&
             orientation == rhs.orientation &&
             phase == rhs.phase &&
-            position == rhs.position &&
+            Self.locationsEqual(position, rhs.position) &&
             regionIdentifier == rhs.regionIdentifier &&
             scheduleDeviation == rhs.scheduleDeviation &&
             scheduledDistanceAlongTrip == rhs.scheduledDistanceAlongTrip &&
@@ -371,7 +393,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
         hasher.combine(frequency)
         hasher.combine(isRealTime)
         hasher.combine(lastKnownDistanceAlongTrip)
-        hasher.combine(lastKnownLocation)
+        Self.combineLocation(lastKnownLocation, into: &hasher)
         hasher.combine(lastKnownOrientation)
         hasher.combine(lastLocationUpdateTime)
         hasher.combine(lastUpdate)
@@ -381,7 +403,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
         hasher.combine(occupancyStatus)
         hasher.combine(orientation)
         hasher.combine(phase)
-        hasher.combine(position)
+        Self.combineLocation(position, into: &hasher)
         hasher.combine(regionIdentifier)
         hasher.combine(scheduleDeviation)
         hasher.combine(scheduledDistanceAlongTrip)
