@@ -43,14 +43,22 @@ struct StopPageModeToggle: View {
             ? AnyLayout(VStackLayout(spacing: 2))
             : AnyLayout(HStackLayout(spacing: 2))
         layout {
-            segment(.time, title: OBALoc("stop_page.mode.time", value: "Time", comment: "Stop page mode toggle: flat time-sorted list"))
-            segment(.route, title: OBALoc("stop_page.mode.route", value: "Route", comment: "Stop page mode toggle: grouped by route"))
+            segment(.time, title: Self.title(for: .time))
+            segment(.route, title: Self.title(for: .route))
         }
         // Sideways only: the rim's top and bottom are inside each segment, so
         // they count toward its touch target. See `segment(_:title:)`.
         .padding(.horizontal, 3)
         .modifier(GlassContainerBackground(usesCapsule: !isAccessibilitySize))
         .frame(maxWidth: isAccessibilitySize ? .infinity : nil)
+    }
+
+    /// "Time" or "Route". Shared with the map sheet's `StopSheetSortControl`.
+    static func title(for mode: StopSort) -> String {
+        switch mode {
+        case .time: OBALoc("stop_page.mode.time", value: "Time", comment: "Stop page mode toggle: flat time-sorted list")
+        case .route: OBALoc("stop_page.mode.route", value: "Route", comment: "Stop page mode toggle: grouped by route")
+        }
     }
 
     /// Text only (#1754): the words already say what each segment does, and the
@@ -132,6 +140,9 @@ struct StopPageListHeaderRow: View {
     let showPast: Bool
     let onTogglePast: () -> Void
     let onChangeMode: (StopSort) -> Void
+    /// False on the map sheet, whose header has the sort menu. There the row
+    /// appears only when every departure has left, for its Past control.
+    var showsModeToggle = true
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -180,7 +191,9 @@ struct StopPageListHeaderRow: View {
                 pastButton
             }
             Spacer(minLength: 0)
-            StopPageModeToggle(mode: mode, onChange: onChangeMode)
+            if showsModeToggle {
+                StopPageModeToggle(mode: mode, onChange: onChangeMode)
+            }
         }
     }
 
@@ -189,7 +202,9 @@ struct StopPageListHeaderRow: View {
             if pastCount > 0 {
                 pastButton
             }
-            StopPageModeToggle(mode: mode, onChange: onChangeMode)
+            if showsModeToggle {
+                StopPageModeToggle(mode: mode, onChange: onChangeMode)
+            }
         }
     }
 
@@ -236,9 +251,16 @@ struct StopPageListHeaderRow: View {
         .buttonStyle(.plain)
         // The visible "3 earlier" is a glanceable token; spoken aloud it needs to
         // say what activating actually does.
-        .accessibilityLabel(showPast
+        .accessibilityLabel(Self.pastToggleActionTitle(count: pastCount, showPast: showPast))
+    }
+
+    /// "Show 3 past departures" / "Hide past departures": what the Past control
+    /// does, in full. Its spoken label here, and its title in the map sheet's
+    /// `StopSheetSortControl`.
+    static func pastToggleActionTitle(count: Int, showPast: Bool) -> String {
+        showPast
             ? OBALoc("stop_page.past_toggle_hide_a11y", value: "Hide past departures", comment: "VoiceOver label for the button hiding recently departed trips")
-            : CountPlural.format(OBALoc("stop_page.past_toggle_show_a11y_fmt", value: "Show %d past departures", comment: "VoiceOver label for the button revealing recently departed trips. %d is the count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback."), count: pastCount))
+            : CountPlural.format(OBALoc("stop_page.past_toggle_show_a11y_fmt", value: "Show %d past departures", comment: "VoiceOver label for the button revealing recently departed trips. %d is the count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback."), count: count)
     }
 
     /// Toggling the disclosure inserts or removes rows well below this button,
@@ -247,9 +269,13 @@ struct StopPageListHeaderRow: View {
     /// the count and the direction are already known.
     private func togglePastAndAnnounce() {
         onTogglePast()
+        Self.announcePastToggle(count: pastCount, wasShowing: showPast)
+    }
+
+    static func announcePastToggle(count: Int, wasShowing showPast: Bool) {
         let message = showPast
             ? OBALoc("stop_page.a11y.past_hidden", value: "Past departures hidden", comment: "VoiceOver announcement when the Past disclosure is closed.")
-            : CountPlural.format(OBALoc("stop_page.a11y.past_shown_fmt", value: "Showing %d past departures", comment: "VoiceOver announcement when the Past disclosure is opened. %d is the count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback."), count: pastCount)
+            : CountPlural.format(OBALoc("stop_page.a11y.past_shown_fmt", value: "Showing %d past departures", comment: "VoiceOver announcement when the Past disclosure is opened. %d is the count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback."), count: count)
         AccessibilityNotification.Announcement(message).post()
     }
 }

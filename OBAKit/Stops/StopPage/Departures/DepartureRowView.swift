@@ -25,6 +25,12 @@ struct DepartureRowView: View {
         case past
     }
 
+    /// How the rider would reach the stop, and how long it takes.
+    struct MissedTravel: Equatable {
+        let pill: StopDirectionsPill
+        let minutes: Int
+    }
+
     let departure: ArrivalDeparture
     let status: DepartureStatus
     let hasAlarm: Bool
@@ -39,6 +45,15 @@ struct DepartureRowView: View {
     /// opens a report form, not the trip, so the row is the only place the
     /// rider can read the full destination.
     var clampsHeadsign: Bool = true
+    /// The map sheet's shorter row. The corrected time stands alone (the delay
+    /// beside it already says it moved), the countdown is captioned only where
+    /// the vehicle departs rather than arrives, and a missed row says how far
+    /// the stop is, since the sheet has no walk divider. VoiceOver reads the
+    /// same label either way.
+    var isCondensed: Bool = false
+    /// The trip to the stop that a `.missed` departure leaves too soon for.
+    /// Drawn only in a condensed row.
+    var missedTravel: MissedTravel?
     let onTap: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -64,9 +79,19 @@ struct DepartureRowView: View {
         let increased = colorSchemeContrast == .increased
         switch style {
         case .past: return increased ? 0.8 : 0.55
-        case .missed: return increased ? 0.85 : 0.7
+        // A condensed row fades only its badge and headsign; see `identityOpacity`.
+        case .missed: return isCondensed ? 1 : (increased ? 0.85 : 0.7)
         case .normal: return 1.0
         }
+    }
+
+    /// A condensed missed row fades its badge and headsign alone. The headsign
+    /// is label-coloured, so it stays above 4.5:1 at 0.6; the small grey and
+    /// status-coloured text would not, and keeps its full strength. The fade is
+    /// never the only cue: `missedTravelLabel` says why.
+    private var identityOpacity: Double {
+        guard isCondensed, style == .missed else { return 1 }
+        return colorSchemeContrast == .increased ? 0.8 : 0.6
     }
 
     private var showsAlarmAffordance: Bool { canAlarm || hasAlarm }
@@ -88,15 +113,31 @@ struct DepartureRowView: View {
         // tokens, destination + status flow below — nothing is dropped.
         VStack(alignment: .leading, spacing: StopTripSpacing.stack(compactMode)) {
             if dynamicTypeSize.isAccessibilitySize {
-                HStack(alignment: .center) {
-                    routeBadge
-                    Spacer(minLength: 8)
-                    alarmCircleButton
-                    countdown
+                // On a narrow phone the largest sizes don't fit all three, and
+                // the countdown was the one cut, to "•••". The bell moves down.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center) {
+                        routeBadge
+                        Spacer(minLength: 8)
+                        alarmCircleButton
+                        countdown
+                    }
+                    VStack(alignment: .trailing, spacing: 8) {
+                        HStack(alignment: .center) {
+                            routeBadge
+                            Spacer(minLength: 8)
+                            countdown
+                        }
+                        alarmCircleButton
+                    }
                 }
                 headsignText
                 timeText
                 statusText
+                if let missedTravel = shownMissedTravel {
+                    missedTravelLabel(missedTravel, text: missedTravel.pill.text(minutes: missedTravel.minutes))
+                        .font(.footnote.weight(.semibold))
+                }
                 if let occupancy = shownOccupancy {
                     OccupancyBadge(occupancy: occupancy)
                 }
@@ -128,7 +169,15 @@ struct DepartureRowView: View {
                     // spacing, which is width the status line can use.
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .center, spacing: 4) {
-                        countdown
+                        VStack(spacing: 1) {
+                            countdown
+                            if let missedTravel = shownMissedTravel {
+                                missedTravelLabel(missedTravel, text: missedTravel.pill.shortText(minutes: missedTravel.minutes))
+                                    .font(.caption2.weight(.semibold))
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                        }
                         if !bellSharesHeadsignLine {
                             alarmCircleButton
                         }
@@ -173,6 +222,7 @@ struct DepartureRowView: View {
             routeTextColor: departure.route?.textColor.map { Color(uiColor: $0) },
             reducedColors: reducedColors
         )
+        .opacity(identityOpacity)
     }
 
     /// Clamped to two lines (the guide's "clamp + tap" choice): capping row
@@ -183,6 +233,7 @@ struct DepartureRowView: View {
     private var headsignText: some View {
         Text(departure.tripHeadsign ?? departure.routeDisplayName)
             .font(.stopRowTitle)
+            .opacity(identityOpacity)
             .lineLimit(clampsHeadsign && !dynamicTypeSize.isAccessibilitySize ? 2 : nil)
     }
 
@@ -246,9 +297,38 @@ struct DepartureRowView: View {
     }
 
     private var timeText: some View {
-        DepartureTimeText(display: timeDisplay)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+        Group {
+            if isCondensed {
+                Text(timeDisplay.expectedTimeText)
+            } else {
+                DepartureTimeText(display: timeDisplay)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+
+    private var shownMissedTravel: MissedTravel? {
+        isCondensed && style == .missed ? missedTravel : nil
+    }
+
+    /// A walking figure and "6 min" under the countdown: the departure leaves
+    /// sooner than that. Hidden from VoiceOver, whose label for a missed row
+    /// says so in words.
+    private func missedTravelLabel(_ travel: MissedTravel, text: String) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: travel.pill.systemImage)
+            Text(text)
+        }
+        .foregroundStyle(.primary)
+        .accessibilityHidden(true)
+    }
+
+    /// Whether the countdown carries its "Arrives" or "Departs" caption. A
+    /// condensed row keeps the one that changes what the rider does (#447): at a
+    /// terminal or layover the time is when the vehicle leaves.
+    static func showsCaption(isCondensed: Bool, style: Style, status: ArrivalDepartureStatus) -> Bool {
+        !isCondensed || style == .past || status == .departing
     }
 
     private var dotSeparator: some View {
@@ -292,7 +372,9 @@ struct DepartureRowView: View {
             minutes: departure.arrivalDepartureMinutes,
             isRealTime: status.isRealTime,
             color: style == .past ? Color(uiColor: .tertiaryLabel) : Color(uiColor: status.color),
-            caption: formatters.arrivalDepartureCaption(for: departure.arrivalDepartureStatus, temporalState: departure.temporalState)
+            caption: Self.showsCaption(isCondensed: isCondensed, style: style, status: departure.arrivalDepartureStatus)
+                ? formatters.arrivalDepartureCaption(for: departure.arrivalDepartureStatus, temporalState: departure.temporalState)
+                : nil
         )
     }
 

@@ -77,6 +77,11 @@ struct StopDeparturesSections: View {
     let onShowAllDepartureTypes: () -> Void
     let onLoadMore: () -> Void
 
+    /// The map sheet's shorter list: no Time / Route row, because the sheet's
+    /// header carries `StopSheetSortControl`, and condensed departure rows. The
+    /// Past control comes back when every departure has left.
+    var isCondensed = false
+
     /// Moves VoiceOver focus to the empty-state message when a filter empties
     /// the list. Owned here rather than by either presentation: the row it
     /// targets is this view's, and both presentations want the same behaviour.
@@ -177,7 +182,7 @@ struct StopDeparturesSections: View {
             )
         }
 
-        if content.hasLoadedArrivals {
+        if content.hasLoadedArrivals, !isCondensed {
             Section {
                 StopPageListHeaderRow(
                     mode: sortType,
@@ -197,6 +202,24 @@ struct StopDeparturesSections: View {
                     pendingEmptyStateFocus = nowEmpty
                     if nowEmpty { emptyStateFocused = true }
                 }
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+        }
+
+        // After the last departure leaves, past ones are all there is, and they
+        // start collapsed: without this the condensed list would be blank.
+        if isCondensed, content.hasLoadedArrivals, !content.isGrouped, chronologicalPartition.isAllPast {
+            Section {
+                StopPageListHeaderRow(
+                    mode: sortType,
+                    pastCount: chronologicalPartition.past.count,
+                    showPast: !pastCollapsed,
+                    onTogglePast: onTogglePast,
+                    onChangeMode: onChangeMode,
+                    showsModeToggle: false
+                )
                 .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -238,7 +261,10 @@ struct StopDeparturesSections: View {
                     // sitting on the "no departures" message when the next refresh
                     // lands.
                     .onAppear {
-                        guard pendingEmptyStateFocus else { return }
+                        // `isFilterCausedEmpty` too: without the header row,
+                        // showing departures is what arms this, and they can
+                        // also run out by themselves.
+                        guard pendingEmptyStateFocus, isFilterCausedEmpty else { return }
                         pendingEmptyStateFocus = false
                         emptyStateFocused = true
                     }
@@ -254,12 +280,14 @@ struct StopDeparturesSections: View {
                 isBikeMode: isBikeMode,
                 pillDirections: pillDirections,
                 showPast: !pastCollapsed,
+                isCondensed: isCondensed,
                 highlightedDepartureID: highlightedDepartureID,
                 statusProvider: statusProvider,
                 alarmLookup: alarmLookup,
                 actionsProvider: actionsProvider,
                 onSelectDeparture: onSelectDeparture
             )
+            .onAppear(perform: armEmptyStateFocus)
         } else {
             GroupedListView(
                 groups: content.routeGroups,
@@ -274,6 +302,7 @@ struct StopDeparturesSections: View {
                 onSelectDeparture: onSelectDeparture,
                 onAlarmToggle: onAlarmToggle
             )
+            .onAppear(perform: armEmptyStateFocus)
         }
 
         if !content.scheduledDepartures.isEmpty {
@@ -292,5 +321,14 @@ struct StopDeparturesSections: View {
         if !stationSiblings.isEmpty {
             StationSiblingsSection(stops: stationSiblings, onSelect: onSelectStationSibling)
         }
+    }
+
+    /// The condensed list's stand-in for the header row's `onChange`: once the
+    /// rider has seen departures, a filter that empties the list moves VoiceOver
+    /// to the message saying why. A list that was empty from the start never
+    /// arms it, so the stop's name isn't cut off.
+    private func armEmptyStateFocus() {
+        guard isCondensed, !pendingEmptyStateFocus else { return }
+        pendingEmptyStateFocus = true
     }
 }

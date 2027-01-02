@@ -82,6 +82,9 @@ struct StopPageSheetHeaderView: View {
     /// was a row of buttons over an empty strip, with the name on a row of its
     /// own beneath: a band of the sheet's height spent on nothing.
     var showsTitleBlock = true
+    /// Pinned at the end of the chip row, which scrolls beside it. The map
+    /// sheet's only way to change the sort, so it never scrolls out of reach.
+    var sortControl: StopSheetSortControl?
 
     /// Map focus state. This is the one view in the Stop page subtree that
     /// observes it — see `StopPageView`'s note on observation discipline.
@@ -147,7 +150,7 @@ struct StopPageSheetHeaderView: View {
                     }
                 }
 
-                if !isCollapsed, walkTime != nil || bikeTime != nil || !chips.isEmpty {
+                if !isCollapsed, walkTime != nil || bikeTime != nil || !chips.isEmpty || sortControl != nil {
                     // Walk pill, bike pill, and chips share one row — the pills lead, a
                     // hairline separates them from the routes — on one line that scrolls
                     // sideways. It wrapped once, and a busy downtown stop's dozen routes took
@@ -156,33 +159,40 @@ struct StopPageSheetHeaderView: View {
                     //
                     // The pills and chips are tappable `Text`-shaped views rather than
                     // `Button`s; see `chipView(_:)`.
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 6) {
-                            if let walkTime {
-                                travelPill(.walk, walkTime)
-                            }
-                            if let bikeTime {
-                                travelPill(.bike, bikeTime)
-                            }
-                            if (walkTime != nil || bikeTime != nil) && !chips.isEmpty {
-                                rowSeparator
-                            }
-                            ForEach(chips) { chip in
-                                chipView(chip)
+                    HStack(spacing: 6) {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 6) {
+                                if let walkTime {
+                                    travelPill(.walk, walkTime)
+                                }
+                                if let bikeTime {
+                                    travelPill(.bike, bikeTime)
+                                }
+                                if (walkTime != nil || bikeTime != nil) && !chips.isEmpty {
+                                    rowSeparator
+                                }
+                                ForEach(chips) { chip in
+                                    chipView(chip)
+                                }
                             }
                         }
+                        .scrollIndicators(.hidden)
+                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                        // Edge to edge, so chips scroll out under the sheet's edge rather than
+                        // stopping at the header's margin, which reads as cut off.
+                        // At the trailing end, only where nothing is pinned there.
+                        .contentMargins(.leading, 16, for: .scrollContent)
+                        .contentMargins(.trailing, sortControl == nil ? 16 : 0, for: .scrollContent)
+                        .padding(.leading, -16)
+                        .padding(.trailing, sortControl == nil ? -16 : 0)
+                        // `.contain`, not `.ignore`: each chip carries its own trait and label (and
+                        // needs to be individually reachable for `.onTapGesture` to work under
+                        // VoiceOver), so the row can no longer collapse to one summary element. The
+                        // summary itself moved onto the header's identity label above.
+                        .accessibilityElement(children: .contain)
+
+                        if let sortControl { sortControl }
                     }
-                    .scrollIndicators(.hidden)
-                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                    // Edge to edge, so chips scroll out under the sheet's edge rather than
-                    // stopping at the header's margin, which reads as cut off.
-                    .contentMargins(.horizontal, 16, for: .scrollContent)
-                    .padding(.horizontal, -16)
-                    // `.contain`, not `.ignore`: each chip carries its own trait and label (and
-                    // needs to be individually reachable for `.onTapGesture` to work under
-                    // VoiceOver), so the row can no longer collapse to one summary element. The
-                    // summary itself moved onto the header's identity label above.
-                    .accessibilityElement(children: .contain)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         // With the name in the bar above, this row is what the
                         // collapsed sheet shows under it.
@@ -383,6 +393,8 @@ struct StopSheetTitleBlock: View {
         // that row has to stay reachable chip-by-chip, so the one-element summary
         // VoiceOver used to read there moves onto the identity element instead.
         .accessibilityLabel(accessibilityLabel)
+        // The Headings rotor's way to the stop, in the bar and in the list alike.
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
