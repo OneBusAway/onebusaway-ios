@@ -78,9 +78,14 @@ enum StopDirectionsPill {
     /// "12 min": the stop sheet header's pill, whose icon says walk or bike
     /// (#1754). VoiceOver still reads `text(for:)`, which names the mode.
     func shortText(for info: WalkTimeInfo) -> String {
+        shortText(minutes: info.walkMinutes)
+    }
+
+    /// "12 min", for callers holding just the minutes (a missed departure's row).
+    func shortText(minutes: Int) -> String {
         String(
             format: OBALoc("stop_header.travel_minutes_fmt", value: "%d min", comment: "Visible text of the walk and bike pills in the stop sheet header; the icon says which. %d is the time in minutes."),
-            info.walkMinutes
+            minutes
         )
     }
 
