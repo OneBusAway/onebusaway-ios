@@ -1263,6 +1263,124 @@ final class MapRegionManagerTests: OBATestCase {
         #expect(mgr.stops.isEmpty)
         #expect(analytics.reportedErrors.isEmpty)
     }
+
+    // The tests above switch regions with the map listening, so the switch also cancels
+    // the request. Here the map is removed as a delegate first: nothing cancels or
+    // supersedes the request, and only the captured-region checks can drop its result.
+
+    @Test @MainActor
+    func `Captured region check alone drops a stale requestStops result`() async throws {
+        let dataLoader = RouteSearchGatedMockDataLoader(testName: name, gating: "/api/where/stops-for-location")
+        defer { dataLoader.gate.release() }
+
+        let application = makeSwitchableSeattleApplication(dataLoader: dataLoader)
+        let repository = try #require(application.stopCacheRepository)
+        let mgr = MapRegionManager(application: application)
+        let seattleRegion = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.653, longitude: -122.308),
+            latitudinalMeters: 8000,
+            longitudinalMeters: 8000
+        )
+
+        let staleTask = Task {
+            await mgr.requestStops(in: seattleRegion)
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        application.regionsService.removeDelegate(mgr)
+        application.regionsService.currentRegion = Fixtures.tampaRegion
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(dataLoader.gatedRequestWasCancelled == false)
+        #expect(mgr.stops.isEmpty)
+        let tampaStops = repository.stopsInRegion(
+            minLat: 47.0,
+            maxLat: 48.0,
+            minLon: -123.0,
+            maxLon: -122.0,
+            regionId: Fixtures.tampaRegion.regionIdentifier,
+            limit: 100
+        )
+        #expect(tampaStops.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Captured region check alone drops a stale scheduleStopsRequest result`() async throws {
+        let dataLoader = RouteSearchGatedMockDataLoader(testName: name, gating: "/api/where/stops-for-location")
+        defer { dataLoader.gate.release() }
+
+        let application = makeSwitchableSeattleApplication(dataLoader: dataLoader)
+        let repository = try #require(application.stopCacheRepository)
+        let mgr = MapRegionManager(application: application)
+        let seattleRegion = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.653, longitude: -122.308),
+            latitudinalMeters: 8000,
+            longitudinalMeters: 8000
+        )
+
+        mgr.scheduleStopsRequest(in: seattleRegion)
+        let scheduledTask = try #require(mgr.cameraCoordinator.pendingStopsRequestTask)
+        await dataLoader.gate.waitUntilEntered()
+
+        application.regionsService.removeDelegate(mgr)
+        application.regionsService.currentRegion = Fixtures.tampaRegion
+
+        dataLoader.gate.release()
+        await scheduledTask.value
+
+        #expect(dataLoader.gatedRequestWasCancelled == false)
+        #expect(mgr.stops.isEmpty)
+        let tampaStops = repository.stopsInRegion(
+            minLat: 47.0,
+            maxLat: 48.0,
+            minLon: -123.0,
+            maxLon: -122.0,
+            regionId: Fixtures.tampaRegion.regionIdentifier,
+            limit: 100
+        )
+        #expect(tampaStops.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Captured region check alone suppresses a stale requestStops failure`() async throws {
+        let dataLoader = StopsGatedMockDataLoader(testName: name, firstRequestOverride: (data: Data(), statusCode: 500))
+        defer { dataLoader.gate.release() }
+
+        let application = makeSwitchableSeattleApplication(dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let repository = try #require(application.stopCacheRepository)
+        let mgr = MapRegionManager(application: application)
+        let seattleRegion = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.653, longitude: -122.308),
+            latitudinalMeters: 8000,
+            longitudinalMeters: 8000
+        )
+
+        // Saved under Tampa at Seattle coordinates, so a fallback that reads the new
+        // region's cache would publish it.
+        let sentinelStop = Stop(
+            id: "tampa_sentinel",
+            name: "Sentinel",
+            location: CLLocation(latitude: 47.653, longitude: -122.308)
+        )
+        repository.saveStops([sentinelStop], regionId: Fixtures.tampaRegion.regionIdentifier)
+
+        let staleTask = Task {
+            await mgr.requestStops(in: seattleRegion)
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        application.regionsService.removeDelegate(mgr)
+        application.regionsService.currentRegion = Fixtures.tampaRegion
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(mgr.stops.isEmpty)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
 }
 
 private nonisolated final class RouteSearchGate: @unchecked Sendable {

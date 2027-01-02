@@ -548,7 +548,8 @@ final class MapCameraCoordinator {
                 // Refresh the cache, but don't publish the raw response —
                 // publishing the narrower network region between two band
                 // publishes flickers the band's outer pins.
-                // `nil` means no API service, so nothing was fetched and there is
+                // `nil` means there was no API service, or the request was cancelled
+                // or the region changed while it was in flight. Either way there is
                 // nothing to publish — bail rather than blanking a band that
                 // already has pins. An *empty* result is different: the fetch
                 // succeeded and is saved. Without a cache repository the caller
