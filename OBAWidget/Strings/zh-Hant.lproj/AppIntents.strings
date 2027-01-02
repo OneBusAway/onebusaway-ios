@@ -78,3 +78,9 @@
 
 /* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
 "track_trip_control_intent.value_parameter_title" = "追蹤";
+
+/* App Intents: title of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.title" = "選擇站牌看板書籤";
+
+/* App Intents: description of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.description" = "選擇在鎖定畫面上的站牌發車看板中顯示的書籤。";

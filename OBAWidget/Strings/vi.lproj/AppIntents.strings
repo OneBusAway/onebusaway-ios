@@ -78,3 +78,9 @@
 
 /* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
 "track_trip_control_intent.value_parameter_title" = "Theo dõi";
+
+/* App Intents: title of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.title" = "Chọn dấu trang bảng trạm dừng";
+
+/* App Intents: description of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.description" = "Chọn dấu trang hiển thị trên Bảng khởi hành ở Màn hình khóa.";

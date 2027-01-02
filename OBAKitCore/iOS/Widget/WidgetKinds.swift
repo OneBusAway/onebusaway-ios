@@ -20,8 +20,11 @@ public enum WidgetKinds {
     /// Registered `kind` of the Lock Screen next-departure accessory widget (`NextDepartureWidget`).
     public static let nextDepartureWidget = "NextDepartureWidget"
 
+    /// Registered `kind` of the configurable Lock Screen Stop Board widget (`OBAStopBoardWidget`).
+    public static let stopBoardWidget = "OBAStopBoardWidget"
+
     /// Every Home Screen and Lock Screen widget timeline kind registered by the widget extension.
-    public static let timelineKinds = [bookmarksWidget, nextDepartureWidget]
+    public static let timelineKinds = [bookmarksWidget, nextDepartureWidget, stopBoardWidget]
 
     /// Registered `kind` of the Control Center / Lock Screen / Action button
     /// Bookmark control (`BookmarkControl`).
