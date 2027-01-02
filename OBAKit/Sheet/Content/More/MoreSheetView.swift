@@ -158,8 +158,8 @@ struct MoreSheetView: View {
         .sheet(isPresented: $isShowingDonations) {
             if let donationModel = application.donationsManager.buildObservableDonationModel() {
                 DonationLearnMoreView()
-                    .environmentObject(donationModel)
-                    .environmentObject(AnalyticsModel(application.analytics))
+                    .environment(donationModel)
+                    .environment(AnalyticsModel(application.analytics))
                     .onAppear {
                         application.promptCoordinator.noteShown(.donationModal)
                     }

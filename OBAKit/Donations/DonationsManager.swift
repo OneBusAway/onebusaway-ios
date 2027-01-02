@@ -172,8 +172,8 @@ public class DonationsManager {
         }
 
         return DonationLearnMoreView()
-            .environmentObject(donationModel)
-            .environmentObject(AnalyticsModel(analytics))
+            .environment(donationModel)
+            .environment(AnalyticsModel(analytics))
     }
 }
 
