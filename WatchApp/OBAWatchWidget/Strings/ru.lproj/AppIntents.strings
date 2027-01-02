@@ -1,0 +1,11 @@
+/* Configuration intent title */
+"watch_complication.intent.title" = "Выбрать закладку";
+
+/* Configuration intent description */
+"watch_complication.intent.description" = "Выберите сохранённую остановку для отображения в этом расширении.";
+
+/* Bookmark parameter title */
+"watch_complication.intent.bookmark_parameter" = "Закладка";
+
+/* Bookmark entity type name */
+"watch_complication.entity.type_name" = "Закладка";

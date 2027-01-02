@@ -1,0 +1,11 @@
+/* Configuration intent title */
+"watch_complication.intent.title" = "選擇書籤";
+
+/* Configuration intent description */
+"watch_complication.intent.description" = "選擇要在此複雜功能中顯示的書籤站牌。";
+
+/* Bookmark parameter title */
+"watch_complication.intent.bookmark_parameter" = "書籤";
+
+/* Bookmark entity type name */
+"watch_complication.entity.type_name" = "書籤";

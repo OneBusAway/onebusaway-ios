@@ -20,6 +20,7 @@ struct WatchApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var host = WatchAppHost.fromMainBundle {
         WidgetCenter.shared.reloadAllTimelines()
+        WidgetCenter.shared.invalidateConfigurationRecommendations()
     }
 
     var body: some Scene {

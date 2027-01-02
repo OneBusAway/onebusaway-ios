@@ -20,6 +20,10 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
     public var onCurrentRegionChanged: (@MainActor (Region?) -> Void)?
     public var onRegionsListChanged: (@MainActor ([Region]) -> Void)?
     public var onAutomaticSelectionChanged: (@MainActor (Bool) -> Void)?
+    /// Called when complication timelines and configuration recommendations
+    /// should refresh: when the active region identifier changes or when a
+    /// synced bookmark payload is accepted without changing the region.
+    public var onComplicationDataChanged: (@MainActor () -> Void)?
 
     private let regionsService: RegionsService
     private let apiServiceProvider: StandaloneAPIServiceProvider
@@ -122,9 +126,13 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
     /// A repeated payload can still restore the previously accepted region.
     @discardableResult
     public func applySyncedPayload(_ payload: WatchSyncPayload) -> Bool {
+        let previousRegionID = currentRegion?.regionIdentifier
         let updated = bookmarkStore.update(payload: payload)
         if let region = bookmarkStore.syncedRegion {
             applySyncedRegionIfNeeded(region)
+        }
+        if updated && currentRegion?.regionIdentifier == previousRegionID {
+            onComplicationDataChanged?()
         }
         return updated
     }
@@ -182,11 +190,15 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
 
     private func setRegionState(_ region: Region?, isFromSync: Bool) {
         let regionChanged = currentRegion != region
+        let regionIdentifierChanged = currentRegion?.regionIdentifier != region?.regionIdentifier
         currentRegion = region
         apiServiceProvider.sync(with: region)
         setRegionFromSync(isFromSync)
         if regionChanged {
             onCurrentRegionChanged?(region)
+        }
+        if regionIdentifierChanged {
+            onComplicationDataChanged?()
         }
     }
 

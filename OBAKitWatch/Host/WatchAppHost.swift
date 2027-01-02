@@ -216,12 +216,10 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         super.init()
 
         coordinator.onCurrentRegionChanged = { [weak self] region in
-            guard let self else { return }
-            let changed = self.currentRegion?.regionIdentifier != region?.regionIdentifier
-            self.currentRegion = region
-            if changed {
-                self.reloadComplicationTimelines()
-            }
+            self?.currentRegion = region
+        }
+        coordinator.onComplicationDataChanged = { [weak self] in
+            self?.reloadComplicationTimelines()
         }
         coordinator.onRegionsListChanged = { [weak self] regions in
             self?.availableRegions = regions
@@ -302,11 +300,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     }
 
     private func applySyncedPayload(_ payload: WatchSyncPayload) {
-        let previousRegionID = currentRegion?.regionIdentifier
-        let didUpdateBookmarks = regionCoordinator.applySyncedPayload(payload)
-        if didUpdateBookmarks && currentRegion?.regionIdentifier == previousRegionID {
-            reloadComplicationTimelines()
-        }
+        regionCoordinator.applySyncedPayload(payload)
     }
 
     /// Builds the host from `Bundle.main`'s `OBAKitConfig`, the way an app's
