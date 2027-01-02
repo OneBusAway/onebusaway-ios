@@ -8,6 +8,7 @@
 //
 
 import Combine
+import Observation
 import SwiftUI
 import UIKit
 import OBAKitCore
@@ -15,18 +16,19 @@ import OBAKitCore
 /// The map's two prompts, as `MapViewController` runs them on the UIKit map: the
 /// map survey's launcher card, and the feedback prompt a beat after a stop sheet
 /// closes.
+@Observable
 @MainActor
-final class MapPanelPrompts: ObservableObject {
+final class MapPanelPrompts {
 
     /// The map survey whose launcher card is up, if any.
-    @Published private(set) var survey: Survey?
+    private(set) var survey: Survey?
 
-    private let application: Application
-    private let mapViewModel: MapViewModel
-    private let presentingController: () -> UIViewController?
-    private lazy var feedbackPromptPresenter = FeedbackPromptPresenter(application: application)
-    private var feedbackPromptTask: Task<Void, Never>?
-    private var cancellables = Set<AnyCancellable>()
+    @ObservationIgnored private let application: Application
+    @ObservationIgnored private let mapViewModel: MapViewModel
+    @ObservationIgnored private let presentingController: () -> UIViewController?
+    @ObservationIgnored private lazy var feedbackPromptPresenter = FeedbackPromptPresenter(application: application)
+    @ObservationIgnored private var feedbackPromptTask: Task<Void, Never>?
+    @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
     init(
         application: Application,
@@ -41,6 +43,10 @@ final class MapPanelPrompts: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] survey in self?.present(survey) }
             .store(in: &cancellables)
+    }
+
+    isolated deinit {
+        feedbackPromptTask?.cancel()
     }
 
     /// Checks for a map survey, once per session, as the UIKit map does when it
@@ -167,7 +173,7 @@ struct MapSurveyCard: View {
 /// Wires `MapPanelPrompts` into `MapPanelRootView` as one modifier, so the root's
 /// long modifier chain stays within what the type checker handles.
 struct MapPanelPromptsModifier: ViewModifier {
-    @ObservedObject var prompts: MapPanelPrompts
+    let prompts: MapPanelPrompts
     /// A reference, so it stays the same input from frame to frame.
     let coordinator: SheetCoordinator<AppSheetRoute>
     let stackedRoutes: [AppSheetRoute]
