@@ -84,7 +84,9 @@ final class DepartureRowLayoutTests {
         canAlarm: Bool,
         clampsHeadsign: Bool,
         width: CGFloat,
-        dynamicTypeSize: DynamicTypeSize
+        dynamicTypeSize: DynamicTypeSize,
+        style: DepartureRowView.Style = .normal,
+        isCondensed: Bool = false
     ) -> some View {
         DepartureRowView(
             departure: departure,
@@ -92,7 +94,10 @@ final class DepartureRowLayoutTests {
             hasAlarm: false,
             canAlarm: canAlarm,
             onAlarmToggle: {},
+            style: style,
             clampsHeadsign: clampsHeadsign,
+            isCondensed: isCondensed,
+            missedTravel: style == .missed ? .init(pill: .walk, minutes: 12) : nil,
             onTap: {}
         )
         .frame(width: width)
@@ -107,14 +112,18 @@ final class DepartureRowLayoutTests {
         canAlarm: Bool = true,
         clampsHeadsign: Bool = true,
         width: CGFloat = rowWidth,
-        dynamicTypeSize: DynamicTypeSize = .large
+        dynamicTypeSize: DynamicTypeSize = .large,
+        style: DepartureRowView.Style = .normal,
+        isCondensed: Bool = false
     ) -> CGFloat {
         let host = UIHostingController(rootView: row(
             departure,
             canAlarm: canAlarm,
             clampsHeadsign: clampsHeadsign,
             width: width,
-            dynamicTypeSize: dynamicTypeSize
+            dynamicTypeSize: dynamicTypeSize,
+            style: style,
+            isCondensed: isCondensed
         ))
         return host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
     }
@@ -173,6 +182,55 @@ final class DepartureRowLayoutTests {
         let plain = try makeDeparture(headsign: "Downtown Seattle", minutesLate: 12)
         let withOccupancy = try makeDeparture(headsign: "Downtown Seattle", minutesLate: 12, occupancy: .standingRoomOnly)
         #expect(height(withOccupancy, width: 320) > height(plain, width: 320), "Occupancy was squeezed onto a line with no room for it.")
+    }
+
+    // MARK: - Condensed rows (the map's stop sheet)
+
+    /// The row that took three lines: a corrected time, a delay and occupancy.
+    @Test func `A condensed late row with occupancy takes two lines`() throws {
+        let departure = try makeDeparture(headsign: "Downtown Seattle", minutesLate: 5, occupancy: .empty)
+        #expect(height(departure, isCondensed: true) <= 46)
+        #expect(height(departure) > height(departure, isCondensed: true))
+    }
+
+    @Test func `The walk time on a condensed missed row adds no height`() throws {
+        let departure = try makeDeparture(headsign: "Downtown Seattle", minutesLate: 5, occupancy: .empty)
+        #expect(height(departure, style: .missed, isCondensed: true) == height(departure, isCondensed: true))
+    }
+
+    /// At the accessibility sizes the walk time is a line of its own, so it is
+    /// drawn there rather than dropped.
+    @Test func `A condensed missed row still says why at accessibility sizes`() throws {
+        let departure = try makeDeparture(headsign: "Downtown Seattle")
+        for size in [DynamicTypeSize.accessibility1, .accessibility5] {
+            #expect(height(departure, dynamicTypeSize: size, style: .missed, isCondensed: true)
+                > height(departure, dynamicTypeSize: size, isCondensed: true))
+        }
+    }
+
+    /// A 375pt phone at the largest size: badge, bell and countdown don't fit on
+    /// one line, and the countdown was cut to dots. The bell takes its own line.
+    @Test func `The countdown keeps its room on a narrow phone at the largest size`() throws {
+        let departure = try makeDeparture(headsign: "A")
+        #expect(height(departure, width: 300, dynamicTypeSize: .accessibility5, isCondensed: true)
+            > height(departure, width: 700, dynamicTypeSize: .accessibility5, isCondensed: true) + 44)
+    }
+
+    /// Occupancy's longest label has to wrap to its own line, never truncate.
+    @Test func `A condensed row grows rather than truncating`() throws {
+        let plain = try makeDeparture(headsign: "Downtown Seattle", minutesLate: 12)
+        let crowded = try makeDeparture(headsign: "Downtown Seattle", minutesLate: 12, occupancy: .standingRoomOnly)
+        #expect(height(crowded, width: 288, dynamicTypeSize: .xxxLarge, isCondensed: true)
+            > height(plain, width: 288, dynamicTypeSize: .xxxLarge, isCondensed: true))
+    }
+
+    /// #447: at a terminal the countdown is to when the vehicle leaves, and the
+    /// caption is the only thing on the row that says so.
+    @Test func `A condensed row keeps the Departs caption and drops Arrives`() {
+        #expect(DepartureRowView.showsCaption(isCondensed: true, style: .normal, status: .departing))
+        #expect(!DepartureRowView.showsCaption(isCondensed: true, style: .normal, status: .arriving))
+        #expect(DepartureRowView.showsCaption(isCondensed: true, style: .past, status: .arriving))
+        #expect(DepartureRowView.showsCaption(isCondensed: false, style: .normal, status: .arriving))
     }
 
     @Test func `Compact mode tightens the row's list insets`() {

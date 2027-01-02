@@ -92,6 +92,16 @@ struct TouchTargetMinimumTests {
         #expect(size.height >= 2 * GlassCircleMetrics.minimumTouchTarget + 8 + 4)
     }
 
+    /// The stop sheet's sort menu, drawn 28pt tall, and growing with text size.
+    @Test func `The stop sheet's sort control is a 44pt target`() {
+        let control = StopSheetSortControl(mode: .time, pastCount: 0, showPast: false, onChangeMode: { _ in }, onTogglePast: {})
+        for size in [DynamicTypeSize.xSmall, .large, .accessibility5] {
+            let fitted = fittedSize(control.environment(\.dynamicTypeSize, size))
+            #expect(fitted.width >= GlassCircleMetrics.minimumTouchTarget)
+            #expect(fitted.height >= GlassCircleMetrics.minimumTouchTarget)
+        }
+    }
+
     @Test func `A one-line stop page card row is a 44pt target`() {
         let row = StopPageCardRow {} label: {
             Text(verbatim: "Detour on route 8").font(.subheadline)

@@ -72,8 +72,9 @@ struct StopDetailsSheetTopBar<Title: View, Actions: View>: View {
     /// the controls don't shift as a refresh starts and ends.
     private var titleLabel: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
+            // No traits added here: one on a title the caller hides from
+            // VoiceOver would put it back. `StopSheetTitleBlock` is a heading.
             title
-                .accessibilityAddTraits(.isHeader)
             if isRefreshing {
                 ProgressView()
                     .accessibilityLabel(Strings.refresh)

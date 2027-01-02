@@ -116,7 +116,9 @@ final class StopDeparturesSectionsTests: OBATestCase {
         _ content: StopPageContent,
         survey: Survey? = nil,
         serviceAlerts: [ServiceAlert] = [],
-        showsDonation: Bool = false
+        showsDonation: Bool = false,
+        walkMinutes: Int? = nil,
+        isCondensed: Bool = false
     ) -> StopDeparturesSections {
         StopDeparturesSections(
             content: content,
@@ -124,7 +126,7 @@ final class StopDeparturesSectionsTests: OBATestCase {
             serviceAlerts: serviceAlerts,
             onDemandServices: [],
             sortType: content.isGrouped ? .route : .time,
-            walkMinutes: nil,
+            walkMinutes: walkMinutes,
             pillDirections: .none,
             minutesAfter: 30,
             isBrokenBookmark: false,
@@ -147,7 +149,8 @@ final class StopDeparturesSectionsTests: OBATestCase {
             onSelectAlert: { _ in }, onSelectOnDemandService: { _ in },
             onChangeMode: { _ in }, onTogglePast: {}, onToggleGroup: { _ in },
             onSelectDeparture: { _ in }, onAlarmToggle: { _ in },
-            onRetry: {}, onShowAllRoutes: {}, onShowAllDepartureTypes: {}, onLoadMore: {}
+            onRetry: {}, onShowAllRoutes: {}, onShowAllDepartureTypes: {}, onLoadMore: {},
+            isCondensed: isCondensed
         )
     }
 
@@ -272,5 +275,14 @@ final class StopDeparturesSectionsTests: OBATestCase {
         let list = try host(sections(content(departures: departures, sortType: .route)))
 
         #expect(list.rowsPerSection == [1, 1, 1, 1])
+    }
+
+    /// The map's stop sheet: its header carries the sort, and each missed row
+    /// the walk time, so neither the Time / Route row nor the divider is there.
+    @Test func `A condensed list drops the sort row and the walk divider`() throws {
+        let content = content(departures: try upcomingDepartures())
+        let full = try host(sections(content, walkMinutes: 30)).rowsPerSection.reduce(0, +)
+        let condensed = try host(sections(content, walkMinutes: 30, isCondensed: true)).rowsPerSection.reduce(0, +)
+        #expect(full - condensed == 2)
     }
 }
