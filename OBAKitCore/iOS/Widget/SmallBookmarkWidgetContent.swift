@@ -100,7 +100,8 @@ public struct SmallBookmarkWidgetContent: Equatable, Sendable {
         }
     }
 
-    private static func departure(_ arrivalDeparture: ArrivalDeparture, at entryDate: Date, formatters: Formatters) -> Departure {
+    /// Also how the nearby stops widget draws its departures.
+    static func departure(_ arrivalDeparture: ArrivalDeparture, at entryDate: Date, formatters: Formatters) -> Departure {
         let explanation = formatters.explanation(from: arrivalDeparture, now: entryDate)
         let deviation = formatters.deviationLabel(for: arrivalDeparture, now: entryDate)
         let temporalState = arrivalDeparture.temporalState(at: entryDate)

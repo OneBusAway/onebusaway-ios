@@ -13,6 +13,7 @@ struct CBWidgetBundle: WidgetBundle {
     var body: some Widget {
         OBAWidget()
         NextDepartureWidget()
+        NearbyStopsWidget()
         TripLiveActivity()
         BookmarkControl()
         NextBusControlWidget()
