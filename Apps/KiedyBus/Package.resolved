@@ -1,5 +1,5 @@
 {
-  "originHash" : "b3b582edf21de04eaf26cc18c376013dcef8add5205d4e71713fdd4b81e1bc6a",
+  "originHash" : "8175b2315eb90c34f71cbba3b4bb568f41022e39cd2c181eb82de1fea7ed7384",
   "pins" : [
     {
       "identity" : "floatingpanel",
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/OneBusAway/otpkit.git",
       "state" : {
-        "revision" : "22e4f33ee689df8ce46b4ce3d68ef30c8bf5c5c5",
-        "version" : "0.17.0"
+        "branch" : "main",
+        "revision" : "160897182587f69c4a5f952047b801336dc398da"
       }
     },
     {

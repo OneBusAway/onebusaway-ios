@@ -170,7 +170,10 @@ struct TripPlannerSheetView: View {
 
 /// The planner UI. Owns `TripPlanner` via `@StateObject` so the parent can decline to
 /// build one when OTP is not configured.
-private struct TripPlannerSheetContent: View {
+///
+/// Internal rather than private so tests can check what ``buildTripPlanner(application:tripPlannerMapDisplayModel:)``
+/// hands the planner.
+struct TripPlannerSheetContent: View {
     let application: Application
     let request: TripPlannerRequest
     let tripPlannerMapDisplayModel: TripPlannerMapDisplayModel
@@ -262,7 +265,7 @@ private struct TripPlannerSheetContent: View {
     /// selecting between GraphQL (OTP 2.x) and REST (OTP 1.x) based on region config.
     ///
     /// Must only be called when the region has been validated to support OTP.
-    private static func buildTripPlanner(
+    static func buildTripPlanner(
         application: Application,
         tripPlannerMapDisplayModel: TripPlannerMapDisplayModel
     ) -> OTPKit.TripPlanner? {
@@ -310,7 +313,8 @@ private struct TripPlannerSheetContent: View {
             otpConfig: config,
             apiService: apiService,
             mapProvider: tripPlannerMapDisplayModel,
-            notificationCenter: application.notificationCenter
+            notificationCenter: application.notificationCenter,
+            getOffAlertProvider: TripGetOffAlerts(application: application)
         )
 
         return tripPlanner
