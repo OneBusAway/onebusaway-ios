@@ -1153,4 +1153,58 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(infoFirst.first?.title == "Major corridor closure")
         #expect(severeFirst == infoFirst)
     }
+
+    @Test func `Oversized higher-priority alert does not block smaller later alerts from compactSummaries`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let window = (start: now.addingTimeInterval(-600), end: now.addingTimeInterval(600))
+        let bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+
+        let smallAlert = try makeAgencyAlert(
+            id: "s",
+            routeIDs: ["1_40"],
+            severity: .warning,
+            title: "Ok",
+            periods: [window]
+        )
+        let smallSummary = try #require(WatchServiceAlert(agencyAlert: smallAlert, matching: [bookmark], now: now))
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        let smallByteBudget = try encoder.encode([smallSummary]).count
+
+        let oversizedAlert = try makeAgencyAlert(
+            id: String(repeating: "x", count: 80),
+            routeIDs: ["1_40"],
+            severity: .severe,
+            title: String(repeating: "Major corridor closure ", count: 6),
+            body: String(repeating: "Full shuttle details. ", count: 8),
+            periods: [window]
+        )
+
+        #expect(WatchServiceAlert.compactSummaries(
+            from: [oversizedAlert],
+            matching: [bookmark],
+            maxCount: 1,
+            maxTotalBytes: smallByteBudget,
+            now: now
+        ).isEmpty)
+
+        let selected = WatchServiceAlert.compactSummaries(
+            from: [oversizedAlert, smallAlert],
+            matching: [bookmark],
+            maxCount: 1,
+            maxTotalBytes: smallByteBudget,
+            now: now
+        )
+        #expect(selected.map(\.id) == ["s"])
+
+        let capped = WatchServiceAlert.compactSummaries(
+            from: [oversizedAlert, smallAlert],
+            matching: [bookmark],
+            maxCount: 1,
+            maxTotalBytes: 8_192,
+            now: now
+        )
+        #expect(capped.count == 1)
+        #expect(capped.first?.id == String(repeating: "x", count: 80))
+    }
 }
