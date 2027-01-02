@@ -371,6 +371,76 @@ final class TripStatusTests: OBATestCase {
         #expect(status1.hash == status2.hash)
         #expect(status1.hash != status3.hash)
     }
+
+    @Test func `Equality and hash compare position and lastKnownLocation by coordinate`() throws {
+        let baseData: [String: Any] = [
+            "activeTripId": "trip_with_coords",
+            "blockTripSequence": 1,
+            "closestStop": "stop_1",
+            "closestStopTimeOffset": 0,
+            "distanceAlongTrip": 100.0,
+            "lastKnownLocation": ["lat": 47.6097, "lon": -122.3331],
+            "lastLocationUpdateTime": 1_700_000_000_000,
+            "lastUpdateTime": 1_700_000_000_000,
+            "nextStopTimeOffset": 60,
+            "orientation": 90.0,
+            "phase": "in_progress",
+            "position": ["lat": 47.6098, "lon": -122.3332],
+            "predicted": true,
+            "scheduleDeviation": 0,
+            "scheduledDistanceAlongTrip": 100.0,
+            "serviceDate": 1_700_000_000_000,
+            "situationIds": [],
+            "status": "default",
+            "totalDistanceAlongTrip": 1000.0,
+            "vehicleId": "v1"
+        ]
+
+        let status1 = try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: baseData)
+        let status2 = try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: baseData)
+        #expect(status1 !== status2)
+        #expect(status1 == status2)
+        #expect(status1.hash == status2.hash)
+        #expect(Set([status1, status2]).count == 1)
+
+        var movedPosition = baseData
+        movedPosition["position"] = ["lat": 47.6100, "lon": -122.3332]
+        let movedPositionStatus = try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: movedPosition)
+        #expect(status1 != movedPositionStatus)
+
+        var nilPosition = baseData
+        nilPosition.removeValue(forKey: "position")
+        let nilPositionStatus = try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: nilPosition)
+        #expect(status1 != nilPositionStatus)
+
+        var movedLastKnown = baseData
+        movedLastKnown["lastKnownLocation"] = ["lat": 47.6097, "lon": -122.3340]
+        let movedLastKnownStatus = try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: movedLastKnown)
+        #expect(status1 != movedLastKnownStatus)
+
+        var nilLastKnown = baseData
+        nilLastKnown.removeValue(forKey: "lastKnownLocation")
+        let nilLastKnownStatus = try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: nilLastKnown)
+        #expect(status1 != nilLastKnownStatus)
+    }
+
+    @Test func `ArrivalDeparture equality holds across separate decodes with live trip status`() throws {
+        let firstDecode = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let secondDecode = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+
+        let first = try #require(firstDecode.arrivalsAndDepartures.first)
+        let second = try #require(secondDecode.arrivalsAndDepartures.first)
+        try #require(first.tripStatus?.position != nil)
+
+        #expect(first == second)
+        #expect(first.hash == second.hash)
+    }
     
     @Test func `Decode failure when missing required fields`() {
         var incompleteData: [String: Any] = [

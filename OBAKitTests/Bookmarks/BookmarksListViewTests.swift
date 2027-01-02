@@ -228,6 +228,42 @@ final class BookmarksListViewTests: OBATestCase {
         #expect(redraws.count == 2)
     }
 
+    /// A live arrival payload whose vehicle coordinates did not change must compare
+    /// equal across decodes so `BookmarksViewModel.rebuildSections()` skips redrawing.
+    @Test func `Repeat refresh with unchanged live arrivals does not redraw the list`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        dataLoader.mock(
+            data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json")
+        ) { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false }
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        let app = buildApplication(queue: queue, dataLoader: dataLoader)
+
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
+        try #require(arrivalDep.tripStatus?.position != nil)
+        let bookmark = try #require(Bookmark(
+            name: "Route 49",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            arrivalDeparture: arrivalDep
+        ))
+        app.userDataStore.add(bookmark, to: nil)
+
+        let viewModel = BookmarksViewModel(application: app)
+        await viewModel.refreshAndWait()
+        try #require(viewModel.sections.first?.rows.first?.arrivalDepartures.isEmpty == false)
+
+        let view = BookmarksListView(viewModel: viewModel, navigation: makeNavigationHandler())
+        let redraws = ObservedChangeCounter { _ = view.body }
+
+        await viewModel.refreshAndWait()
+        #expect(redraws.count == 0)
+    }
+
     // MARK: - Navigation Handler Wiring
 
     @Test func `BookmarksNavigationHandler forwards bookmark actions and refresh`() async throws {
