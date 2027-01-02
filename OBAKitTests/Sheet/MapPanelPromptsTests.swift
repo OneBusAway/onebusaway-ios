@@ -117,4 +117,39 @@ final class MapSurveyCardTests: OBATestCase {
 
         #expect(prompts.surveyTitle == "Rider survey")
     }
+
+    @Test func `Observation tracks surveyTitle across present, duplicate emit, and dismiss`() {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: name))
+        let mapViewModel = MapViewModel(application: application, initialMapType: .standard)
+        let prompts = MapPanelPrompts(application: application, mapViewModel: mapViewModel, presentingController: { nil })
+        let titleChanges = ObservedChangeCounter { _ = prompts.surveyTitle }
+
+        prompts.present(survey(external: false))
+        #expect(prompts.surveyTitle == "Rider survey")
+        #expect(titleChanges.count == 1)
+
+        // A second emit while a card is already up is ignored without redrawing.
+        prompts.present(survey(external: true))
+        #expect(prompts.surveyTitle == "Rider survey")
+        #expect(titleChanges.count == 1)
+
+        prompts.dismissSurvey()
+        #expect(prompts.surveyTitle == nil)
+        #expect(titleChanges.count == 2)
+    }
+
+    @Test func `MapPanelPrompts deallocates cleanly`() {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: name))
+        let mapViewModel = MapViewModel(application: application, initialMapType: .standard)
+
+        weak let weakPrompts: MapPanelPrompts?
+        do {
+            let prompts = MapPanelPrompts(application: application, mapViewModel: mapViewModel, presentingController: { nil })
+            weakPrompts = prompts
+            prompts.present(survey(external: false))
+            #expect(prompts.surveyTitle == "Rider survey")
+        }
+
+        #expect(weakPrompts == nil)
+    }
 }

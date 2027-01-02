@@ -42,7 +42,9 @@ struct MapPanelRootView: View {
     /// The rider's heading, for the cone on their location.
     @State private var headingObserver: MapPanelHeadingObserver
 
-    @StateObject private var prompts: MapPanelPrompts
+    @StateObject private var promptsOwner: ViewModelOwner<MapPanelPrompts>
+
+    private var prompts: MapPanelPrompts { promptsOwner.viewModel }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -108,11 +110,11 @@ struct MapPanelRootView: View {
             notificationCenter: application.notificationCenter,
             coordinator: coordinator
         ))
-        _prompts = StateObject(wrappedValue: MapPanelPrompts(
+        _promptsOwner = StateObject(wrappedValue: ViewModelOwner(MapPanelPrompts(
             application: application,
             mapViewModel: mapViewModel,
             presentingController: factory.presentingController
-        ))
+        )))
         _cameraPosition = State(initialValue: MapPanelCameraDriver.initialCameraPosition(application: application))
     }
 
