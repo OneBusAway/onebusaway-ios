@@ -1033,6 +1033,15 @@
 /* Title of the Region Picker Item, which lets the user choose a new region from the map. */
 "region_picker.title" = "지역 선택";
 
+/* Confirm button title in the alert shown before adding a custom transit region from a link. */
+"region_url.confirm_action" = "지역 추가";
+
+/* Message of the confirmation alert shown before adding a custom transit region from a link. %1$@ is the region name and %2$@ is the server host. */
+"region_url.confirm_message_fmt" = "\"%1$@\"(%2$@)에 연결하고 현재 대중교통 지역을 전환하시겠습니까?";
+
+/* Title of the confirmation alert shown before adding a custom transit region from a link. */
+"region_url.confirm_title" = "사용자 지정 지역을 추가하시겠습니까?";
+
 /* Error message of Custom Region URL if it's invalid or does not point to a functional OBA server */
 "region_url.error_messsage" = "입력한 지역 URL이 잘못되었거나 작동하는 OBA 서버를 가리키지 않습니다.";
 

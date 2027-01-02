@@ -1033,6 +1033,15 @@
 /* Title of the Region Picker Item, which lets the user choose a new region from the map. */
 "region_picker.title" = "Pumili ng Rehiyon";
 
+/* Confirm button title in the alert shown before adding a custom transit region from a link. */
+"region_url.confirm_action" = "Magdagdag ng Rehiyon";
+
+/* Message of the confirmation alert shown before adding a custom transit region from a link. %1$@ is the region name and %2$@ is the server host. */
+"region_url.confirm_message_fmt" = "Kumonekta sa \"%1$@\" (%2$@) at lumipat sa aktibong rehiyon ng transportasyon na ito?";
+
+/* Title of the confirmation alert shown before adding a custom transit region from a link. */
+"region_url.confirm_title" = "Magdagdag ng Custom na Rehiyon?";
+
 /* Error message of Custom Region URL if it's invalid or does not point to a functional OBA server */
 "region_url.error_messsage" = "Ang ibinigay na URL ng rehiyon ay hindi valid o hindi tumuturo sa gumaganang OBA server.";
 

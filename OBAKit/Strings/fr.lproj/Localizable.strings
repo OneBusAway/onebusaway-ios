@@ -1033,6 +1033,15 @@
 /* Title of the Region Picker Item, which lets the user choose a new region from the map. */
 "region_picker.title" = "Choisir une région";
 
+/* Confirm button title in the alert shown before adding a custom transit region from a link. */
+"region_url.confirm_action" = "Ajouter la région";
+
+/* Message of the confirmation alert shown before adding a custom transit region from a link. %1$@ is the region name and %2$@ is the server host. */
+"region_url.confirm_message_fmt" = "Se connecter à « %1$@ » (%2$@) et changer votre région de transport active ?";
+
+/* Title of the confirmation alert shown before adding a custom transit region from a link. */
+"region_url.confirm_title" = "Ajouter une région personnalisée ?";
+
 /* Error message of Custom Region URL if it's invalid or does not point to a functional OBA server */
 "region_url.error_messsage" = "L'URL de région fournie est non valide ou ne pointe pas vers un serveur OBA fonctionnel.";
 
