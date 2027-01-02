@@ -14,13 +14,15 @@ import OBAKitCore
 
 /// A SwiftUI view that displays vehicle positions on a map
 struct VehiclesMapView: View {
-    @StateObject private var viewModel: VehiclesViewModel
+    @StateObject private var viewModelOwner: ViewModelOwner<VehiclesViewModel>
     @State private var showingFeedStatus = false
     @State private var selectedVehicle: RealtimeVehicle?
 
     init(application: Application) {
-        _viewModel = StateObject(wrappedValue: VehiclesViewModel(application: application))
+        _viewModelOwner = StateObject(wrappedValue: ViewModelOwner(VehiclesViewModel(application: application)))
     }
+
+    private var viewModel: VehiclesViewModel { viewModelOwner.viewModel }
 
     var body: some View {
         ZStack {
@@ -43,8 +45,10 @@ struct VehiclesMapView: View {
 
     // MARK: - Map Content
 
+    @ViewBuilder
     private var mapContent: some View {
-        Map(position: $viewModel.cameraPosition) {
+        @Bindable var bindableViewModel = viewModelOwner.viewModel
+        Map(position: $bindableViewModel.cameraPosition) {
             ForEach(viewModel.vehicles) { vehicle in
                 Annotation(
                     vehicle.vehicleLabel ?? vehicle.vehicleID ?? "Bus",

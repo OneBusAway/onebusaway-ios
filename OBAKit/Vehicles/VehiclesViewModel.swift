@@ -8,8 +8,8 @@
 //
 
 import Foundation
-import Combine
 import MapKit
+import Observation
 import SwiftUI
 import OBAKitCore
 import SwiftProtobuf
@@ -19,17 +19,18 @@ import SwiftProtobuf
 /// Subclasses `NSObject` to conform to `RegionsServiceDelegate`: a region change
 /// has to clear the previous region's agency IDs as soon as it lands, not at
 /// the next 30-second refresh.
+@Observable
 @MainActor
-class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
+final class VehiclesViewModel: NSObject, RegionsServiceDelegate {
 
-    // MARK: - Published Properties
+    // MARK: - Observed Properties
 
-    @Published var vehicles: [RealtimeVehicle] = []
-    @Published var feedStatuses: [AgencyFeedStatus] = []
-    @Published var isLoading: Bool = false
-    @Published var error: Error?
-    @Published var lastUpdated: Date?
-    @Published var cameraPosition: MapCameraPosition = .automatic
+    var vehicles: [RealtimeVehicle] = []
+    var feedStatuses: [AgencyFeedStatus] = []
+    var isLoading: Bool = false
+    var error: Error?
+    var lastUpdated: Date?
+    var cameraPosition: MapCameraPosition = .automatic
 
     // MARK: - Agency Filter Properties
 
@@ -45,6 +46,7 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
 
     /// Whether all agencies are currently enabled
     var allAgenciesEnabled: Bool {
+        _ = agencyFilterRevision
         guard !allAgencyIDs.isEmpty else {
             return application.userDataStore.disabledVehicleFeedAgencyIDs.isEmpty
         }
@@ -62,17 +64,21 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
 
     // MARK: - Internal Properties
 
-    let application: Application
+    @ObservationIgnored let application: Application
 
     // MARK: - Private Properties
 
-    private var refreshTask: Task<Void, Never>?
-    private var scheduledFilterRefreshTask: Task<Void, Never>?
-    private var pendingFilterRefresh = false
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var scheduledFilterRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingFilterRefresh = false
     private var allAgencyIDs: [String] = []
+    /// Bumped when agency filter preferences change in `UserDataStore` so views
+    /// reading `isAgencyEnabled(_:)`, `enabledAgencyCount`, or `allAgenciesEnabled`
+    /// redraw immediately without notifying unrelated map/vehicle observers.
+    private var agencyFilterRevision: UInt64 = 0
 
     /// Auto-refresh interval in seconds
-    private let refreshInterval: TimeInterval = 30
+    @ObservationIgnored private let refreshInterval: TimeInterval = 30
 
     // MARK: - Initialization
 
@@ -82,10 +88,8 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
         application.regionsService.addDelegate(self)
     }
 
-    deinit {
-        // No removeDelegate call: deinit is a synchronous nonisolated context
-        // and cannot touch the @MainActor regionsService — and it does not
-        // need to, because the service holds delegates weakly.
+    isolated deinit {
+        application.regionsService.removeDelegate(self)
         refreshTask?.cancel()
         scheduledFilterRefreshTask?.cancel()
     }
@@ -117,7 +121,9 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
             }
 
             pendingFilterRefresh = false
-            error = nil
+            if error != nil {
+                error = nil
+            }
             await performVehicleFetch(apiService: apiService, baseURL: baseURL)
         } while pendingFilterRefresh && !Task.isCancelled
     }
@@ -231,13 +237,14 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
 
     /// Returns whether the specified agency is enabled for vehicle display
     func isAgencyEnabled(_ agencyID: String) -> Bool {
-        application.userDataStore.isAgencyEnabledForVehicleFeed(agencyID: agencyID)
+        _ = agencyFilterRevision
+        return application.userDataStore.isAgencyEnabledForVehicleFeed(agencyID: agencyID)
     }
 
     /// Sets whether the specified agency is enabled for vehicle display
     func setAgencyEnabled(_ enabled: Bool, agencyID: String) {
         application.userDataStore.setAgencyEnabledForVehicleFeed(enabled, agencyID: agencyID)
-        objectWillChange.send()
+        agencyFilterRevision &+= 1
         scheduleFilterRefresh()
     }
 
@@ -248,7 +255,7 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
         guard hasLoadedAgencies else { return }
         let newState = !allAgenciesEnabled
         application.userDataStore.setAllAgenciesEnabledForVehicleFeed(newState, agencyIDs: allAgencyIDs)
-        objectWillChange.send()
+        agencyFilterRevision &+= 1
         scheduleFilterRefresh()
     }
 
