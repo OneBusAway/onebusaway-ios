@@ -22,6 +22,9 @@ struct ChronologicalListView: View {
     /// What tapping the divider's capsule does; the header's walk and bike pills share it.
     let pillDirections: StopPillDirections
     let showPast: Bool
+    /// The map sheet's shorter rows, with no walk divider: each missed row
+    /// carries the walk time instead. See `DepartureRowView.isCondensed`.
+    var isCondensed: Bool = false
     let highlightedDepartureID: String?
     let statusProvider: (ArrivalDeparture) -> DepartureStatus
     let alarmLookup: (ArrivalDeparture) -> Alarm?
@@ -44,11 +47,13 @@ struct ChronologicalListView: View {
                 rows(partition.missed, style: .missed)
             }
             // Walk divider escapes the card chrome (out-of-card row rules).
-            Section {
-                WalkLineDivider(walkMinutes: walkMinutes, isBikeMode: isBikeMode, directions: pillDirections)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+            if !isCondensed {
+                Section {
+                    WalkLineDivider(walkMinutes: walkMinutes, isBikeMode: isBikeMode, directions: pillDirections)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
             }
         }
 
@@ -71,6 +76,8 @@ struct ChronologicalListView: View {
                 onAlarmToggle: actions.onAlarmToggle,
                 style: style,
                 isTransferHighlight: isTransferTrip,
+                isCondensed: isCondensed,
+                missedTravel: walkMinutes.map { .init(pill: isBikeMode ? .bike : .walk, minutes: $0) },
                 onTap: { onSelectDeparture(departure) }
             )
             .departureRowActions(actions)

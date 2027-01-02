@@ -167,7 +167,7 @@ struct MapPanelRootView: View {
                 toolbarsOpacity: toolbarsOpacity,
                 toolbarsAnimationDuration: toolbarsAnimationDuration,
                 pillHeight: $pillHeight,
-                isWeatherPopupPresented: $isWeatherPopupPresented,
+                isWeatherPopupPresented: weatherButtonPresentation,
                 isLocationOffAlertPresented: $isLocationOffAlertPresented,
                 onCenterOnUser: {
                     if cameraDriver.centerOnUser() {
@@ -314,10 +314,38 @@ struct MapPanelRootView: View {
         )
     }
 
+    /// What the map's weather button sets.
+    ///
+    /// The popup is normally a cover on the topmost sheet layer
+    /// (`MapSheetPresentationHost`). The trip planner is the one layer that
+    /// presents sheets the coordinator knows nothing about: OTPKit's directions
+    /// sheet, once the rider taps Go. A layer that is already presenting can't
+    /// present a cover, so the button highlighted and nothing appeared (#1441),
+    /// and the state stayed set, so the popup turned up when the trip ended.
+    /// With the planner on top the popup goes up from UIKit instead, on
+    /// whichever controller is topmost, as the classic map does.
+    private var weatherButtonPresentation: Binding<Bool> {
+        Binding(
+            get: { isWeatherPopupPresented },
+            set: { isPresented in
+                if isPresented, case .tripPlanner = topRoute, let presenter = factory.presentingController() {
+                    presenter.present(WeatherDetailPopupHost.makeController(viewModel: mapViewModel), animated: true)
+                } else {
+                    isWeatherPopupPresented = isPresented
+                }
+            }
+        )
+    }
+
+    /// The layer the rider is looking at: the last stacked sheet, or else the
+    /// top of the base sheet's stack.
+    private var topRoute: AppSheetRoute? {
+        coordinator.stackedRoutes.last ?? coordinator.routeStack.last
+    }
+
     /// The map buttons stay tappable while their own sheet is up, and a second tap
     /// stacked an identical copy on the first.
     private func pushUnlessOnTop(_ route: AppSheetRoute) {
-        let topRoute = coordinator.stackedRoutes.last ?? coordinator.routeStack.last
         guard topRoute != route else { return }
         coordinator.push(route)
     }

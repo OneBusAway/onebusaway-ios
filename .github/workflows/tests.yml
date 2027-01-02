@@ -1,10 +1,13 @@
 name: OBAKitTests
 
+# `develop` is the default branch, where product development lands. A release
+# is stabilized on a `<version>-release-candidate` branch cut from it, and
+# `main` holds what has shipped.
 on:
   push:
-    branches: [ main ]
+    branches: [ develop, main, '*-release-candidate' ]
   pull_request:
-    branches: [ main ]
+    branches: [ develop, main, '*-release-candidate' ]
 
 # GitHub macOS Runner images are documented at:
 # https://github.com/actions/runner-images?tab=readme-ov-file
@@ -31,7 +34,7 @@ on:
 
 # A new commit on a PR cancels that PR's run in progress: macOS runners are
 # capped per org, and a superseded run would hold them while the current one
-# queues. On main a newer push only replaces a *queued* run, never cancels one
+# queues. On a branch a newer push only replaces a *queued* run, never cancels one
 # in progress, so each started run reaches its cache save.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -62,14 +65,14 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     # Fail on SwiftLint *errors* (the error-tier rules in .swiftlint.yml), so a
-    # type_body_length breach cannot land on main while staying green on GitHub.
+    # type_body_length breach cannot land on develop while staying green on GitHub.
     # Warnings annotate via the GitHub reporter but do not fail the job —
     # `--strict` would collapse that split. The Xcode build phase still skips
     # in CI (scripts/swiftlint.sh); this job is the review-visible gate.
     # See https://github.com/OneBusAway/onebusaway-ios/issues/1303
     - name: SwiftLint (errors only)
       run: |
-        # Pin the release so a new error-severity rule cannot turn main red with
+        # Pin the release so a new error-severity rule cannot turn develop red with
         # no app change (#1340). Bump SWIFTLINT_PIN deliberately after reviewing
         # new rules.
         SWIFTLINT_PIN="0.65.1"
@@ -188,14 +191,14 @@ jobs:
     # poison a build: an entry is found only by the hash of its exact inputs,
     # and anything that changed is a miss and compiles. That makes a
     # `restore-keys` fallback safe, which is what lets each PR start from
-    # main's newest cache.
+    # develop's newest cache.
     #
     # Hits need the same absolute checkout and DerivedData paths as the build
     # that filled the cache: a checkout at another path missed on every compile
     # (measured 2026-10-14). GitHub's runners always check out to the same path.
     #
-    # Restored here, saved (on main only) at the end of the job. PRs read main's
-    # caches but never write their own: per-PR caches would evict main's from
+    # Restored here, saved (on pushes only) at the end of the job. PRs read
+    # develop's caches but never write their own: per-PR caches would evict develop's from
     # the 10 GB repo budget.
     - name: Restore compilation cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -256,7 +259,7 @@ jobs:
         # scripts/download_test_products says when they have expired.
         retention-days: 3
 
-    # main only; see "Restore compilation cache". Saved even when the build
+    # Pushes only; see "Restore compilation cache". Saved even when the build
     # fails: the CAS holds only what compiled, so a failure cannot poison it.
     - name: Save compilation cache
       if: (success() || failure()) && github.event_name == 'push'
@@ -933,7 +936,7 @@ jobs:
 
         scripts/check_app_intents --require-widget "${matrix_apps[@]}"
 
-    # main only; see the build job's "Restore compilation cache". Last, so the
+    # Pushes only; see the build job's "Restore compilation cache". Last, so the
     # KiedyBus compile is in the cache too.
     - name: Save compilation cache
       if: (success() || failure()) && github.event_name == 'push'

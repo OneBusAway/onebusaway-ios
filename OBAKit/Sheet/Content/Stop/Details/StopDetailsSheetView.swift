@@ -87,6 +87,7 @@ struct StopDetailsSheetView: View {
     let stopID: StopID
 
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let makeViewModel: () -> StopViewModel
     @State private var viewModel: StopViewModel?
     @SheetCoordinatorEnvironment private var coordinator: SheetCoordinator<AppSheetRoute>
@@ -125,8 +126,8 @@ struct StopDetailsSheetView: View {
 
     @State private var expandedGroupID: String?
     @State private var donationHidden = false
-    /// How far the title has faded into the pinned bar, 0...1. Drives opacity
-    /// ONLY — never layout. See the note on `titleFadeDistance`.
+    /// How far the list has scrolled under the pinned bar, 0...1. Drives the
+    /// bar's hairline, by opacity ONLY — never layout. See `titleFadeDistance`.
     @State private var titleProgress: CGFloat = 0
     /// Distance scrolled from the top. Drives the title fade and the
     /// scroll-to-top button's visibility — never any layout the scroll view can
@@ -327,7 +328,7 @@ struct StopDetailsSheetView: View {
 
     private func list(content: StopPageContent, navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
         List {
-            headerRows(showsLoadingState: content.showsLoadingState, navigation: navigation, viewModel: viewModel)
+            headerRows(content: content, navigation: navigation, viewModel: viewModel)
             departures(content: content, navigation: navigation, viewModel: viewModel)
         }
     }
@@ -346,7 +347,8 @@ struct StopDetailsSheetView: View {
             expandedGroupID: $expandedGroupID,
             donationHidden: $donationHidden,
             pastCollapsed: $pastCollapsed,
-            showsFreshnessInStaleNotice: true
+            showsFreshnessInStaleNotice: true,
+            isCondensed: true
         )
     }
 
@@ -499,21 +501,82 @@ struct StopDetailsSheetView: View {
 
     // MARK: - Chrome
 
+    /// Whether the pinned bar carries the stop's name and code. Not at the
+    /// accessibility sizes: beside three buttons a line there holds a word or
+    /// less, so the name was cut short, and a bar tall enough for all of it would
+    /// cover the departures for as long as the sheet is open. There the name
+    /// heads the list at full width, and scrolls away with it.
+    private var namesStopInBar: Bool { !dynamicTypeSize.isAccessibilitySize }
+
+    /// The name on one line of the bar, once the list's own has scrolled away.
+    /// Hidden from VoiceOver, which reads the whole name from the list, and not
+    /// drawn at all until then. Capped like the buttons beside it, which keeps
+    /// it shorter than they are: the bar is the same height with it or without,
+    /// so the scroll offset still can't move anything.
+    @ViewBuilder
+    private func scrolledTitle(_ name: String) -> some View {
+        let progress = StopSheetTitleFade.progress(scrollOffset: scrollOffset, fadeDistance: Self.scrolledTitleFadeDistance)
+        if progress > 0 {
+            Text(name)
+                .font(.stopRowTitle)
+                .lineLimit(1)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .opacity(Double(progress))
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func sortControl(
+        content: StopPageContent,
+        navigation: StopPageNavigationHandler,
+        viewModel: StopViewModel
+    ) -> StopSheetSortControl? {
+        guard content.hasLoadedArrivals else { return nil }
+        let builder = departuresBuilder(navigation: navigation, viewModel: viewModel)
+        let past = content.isGrouped ? [] : StopPageListBuilder.chronologicalPartition(
+            content.departures,
+            walkMinutes: viewModel.walkTime?.walkMinutes
+        ).past
+        return StopSheetSortControl(
+            mode: viewModel.stopPreferences.sortType,
+            pastCount: past.count,
+            showPast: !pastCollapsed,
+            onChangeMode: builder.change(sortType:),
+            onTogglePast: builder.togglePast
+        )
+    }
+
     private func topBar(navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
         StopDetailsSheetTopBar(
-            title: viewModel.stop?.name ?? "",
-            titleOpacity: Double(titleProgress),
+            separatorOpacity: Double(titleProgress),
             isRefreshing: isManuallyRefreshing,
             onClose: { coordinator.pop() },
+            title: {
+                if let stop = viewModel.stop, !namesStopInBar {
+                    scrolledTitle(stop.name)
+                } else if let stop = viewModel.stop {
+                    StopSheetTitleBlock(
+                        stop: stop,
+                        accessibilityLabel: StopSheetHeaderText.accessibilityLabel(
+                            for: stop,
+                            isCollapsed: false,
+                            routeList: Formatters.formattedRoutes(stop.routes)
+                        )
+                    )
+                }
+            },
             actions: { actionRow(navigation: navigation, viewModel: viewModel) }
         )
     }
 
-    /// Distance scrolled, in points, over which the stop name fades into the
-    /// pinned bar. A plain constant: it drives opacity only, so it never needs
-    /// to match the header's real height, and keeping it out of layout is what
-    /// makes the fade safe.
-    private static let titleFadeDistance: CGFloat = 120
+    /// Distance scrolled, in points, over which the pinned bar's hairline fades
+    /// in. A plain constant: it drives opacity only, and keeping it out of
+    /// layout is what makes the fade safe.
+    private static let titleFadeDistance: CGFloat = 24
+
+    /// The same for the name `scrolledTitle` draws at the accessibility sizes,
+    /// over more of the scroll: the list's own name is several lines tall.
+    private static let scrolledTitleFadeDistance: CGFloat = 120
 
     /// How long the refresh spinner stays up at minimum.
     private static let minimumSpinnerDuration: Duration = .milliseconds(600)
@@ -526,7 +589,7 @@ struct StopDetailsSheetView: View {
     /// scarce height showing the rider something they can see by looking up.
     /// Close is suppressed because the pinned top bar carries one.
     @ViewBuilder
-    private func headerRows(showsLoadingState: Bool, navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
+    private func headerRows(content: StopPageContent, navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
         Section {
             Group {
                 if let stop = viewModel.stop {
@@ -537,13 +600,15 @@ struct StopDetailsSheetView: View {
                         pillDirections: navigation.pillDirections,
                         onClose: { coordinator.pop() },
                         showsCloseButton: false,
+                        showsTitleBlock: !namesStopInBar,
+                        sortControl: sortControl(content: content, navigation: navigation, viewModel: viewModel),
                         mapFocus: mapFocus,
                         onTitleBlockHeight: { height in
                             collapsedMeasurements.titleBlockHeight = height
                             publishCollapsedMeasurements()
                         }
                     )
-                } else if showsLoadingState {
+                } else if content.showsLoadingState {
                     StopPageSheetHeaderPlaceholderView(
                         showsSkeleton: true,
                         onClose: { coordinator.pop() },

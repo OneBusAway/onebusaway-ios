@@ -77,17 +77,22 @@ public class BookmarkDataLoader: NSObject {
         continuations.forEach { $0.resume(returning: completed) }
     }
 
-    /// Stops whose arrival fetch has finished this session — a successful
+    /// When each stop's latest arrival fetch finished this session — a successful
     /// payload, a literal HTTP 404, or HTTP 200 with body `null`. Lets
     /// consumers distinguish "still loading" from "loaded, but no upcoming
     /// departures". Empty HTTP 200 (also thrown as `APIError.requestNotFound`)
     /// is not recorded here.
-    @MainActor private var fetchedStopIDs = Set<StopID>()
+    @MainActor private var fetchDates = [StopID: Date]()
 
     /// `true` once an arrival fetch for `stopID` has finished this session
     /// (success, HTTP 404, or JSON `null`).
     @MainActor public func hasFetchedData(forStopID stopID: StopID) -> Bool {
-        fetchedStopIDs.contains(stopID)
+        fetchDates[stopID] != nil
+    }
+
+    /// When `stopID`'s departures were last fetched. A failed fetch doesn't count.
+    @MainActor public func fetchDate(forStopID stopID: StopID) -> Date? {
+        fetchDates[stopID]
     }
 
     /// When the departures shown for each stop that couldn't be reached on its
@@ -463,7 +468,7 @@ public class BookmarkDataLoader: NSObject {
 
         switch result {
         case .success(let arrivals):
-            fetchedStopIDs.insert(stopID)
+            fetchDates[stopID] = Date()
             failedStopIDs.remove(stopID)
             // Replace the stop's departures, don't merge: a trip the response
             // no longer lists has left, and would otherwise stay on the card
@@ -501,7 +506,7 @@ public class BookmarkDataLoader: NSObject {
             // The stop no longer exists in this region. Don't bulletin —
             // settle the card on "No upcoming departures" and drop any
             // previous countdown for this stop.
-            fetchedStopIDs.insert(stopID)
+            fetchDates[stopID] = Date()
             failedStopIDs.remove(stopID)
             savedArrivalDates[stopID] = nil
             scheduledDeparturesByStop[stopID] = nil

@@ -502,8 +502,9 @@ final class TripPageActionPresenter: NSObject,
     // MARK: - AlarmBuilderDelegate
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, alarmCreated alarm: Alarm) {
-        // `AlarmBuilder` doesn't persist what it creates. Without this the page
-        // can't find the alarm it just set, so the button kept saying "Add alarm".
+        // `AlarmBuilder` persists what it creates only when it has no delegate
+        // left. Without this the page can't find the alarm it just set, so the
+        // button kept saying "Add alarm".
         application.userDataStore.add(alarm: alarm)
         existingAlarm = alarm
         onStateChanged?()

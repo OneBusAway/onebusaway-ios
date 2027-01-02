@@ -130,6 +130,49 @@ final class AlarmBuilderTests: OBATestCase {
         #expect(alarm.deepLink?.regionID == app.currentRegion?.regionIdentifier)
     }
 
+    /// The delegate is weak and the spinner lets touches through, so the page
+    /// that stores a new alarm can be gone by the time the server answers.
+    @Test func `An alarm created after its page has gone is still stored`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let requests = stubAlarms(loader)
+        let app = try buildApp(loader)
+        let builder = AlarmBuilder(arrivalDeparture: try departure(), application: app, delegate: nil)
+        defer { LoadingOverlayPresenter.dismiss() }
+        try #require(app.userDataStore.alarms.isEmpty)
+
+        await builder.createAlarm(minutes: 7)
+
+        #expect(requests.bodies.count == 1)
+        #expect(app.userDataStore.alarms.count == 1)
+    }
+
+    /// The page also deletes the alarm a changed one replaces. With the page
+    /// gone, the earlier alarm on the same departure must still go, or it fires
+    /// with nothing left in the app to cancel it from.
+    @Test(.timeLimit(.minutes(1)))
+    func `An alarm changed after its page has gone replaces the earlier one`() async throws {
+        let loader = MockDataLoader(testName: name)
+        _ = stubAlarms(loader)
+        loader.mock(data: Data()) { request in
+            request.httpMethod == "DELETE" && (request.url?.path.hasSuffix("/alarms/1") ?? false)
+        }
+        let app = try buildApp(loader)
+        let departure = try departure()
+        let regionID = try #require(app.currentRegion?.regionIdentifier)
+        let earlier = try JSONDecoder().decode(Alarm.self, from: Data(#"{"url": "https://alerts.example.com/regions/1/alarms/1"}"#.utf8))
+        earlier.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: departure, regionID: regionID)
+        app.userDataStore.add(alarm: earlier)
+        let builder = AlarmBuilder(arrivalDeparture: departure, application: app, delegate: nil)
+        defer { LoadingOverlayPresenter.dismiss() }
+
+        await builder.createAlarm(minutes: 7)
+        while app.userDataStore.alarms.count > 1 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        #expect(app.userDataStore.alarms.map(\.url.lastPathComponent) == ["1234567890"])
+    }
+
     @Test func `A failed alarm request tells the delegate and creates no alarm`() async throws {
         let loader = MockDataLoader(testName: name)
         let requests = stubAlarms(loader, statusCode: 500)

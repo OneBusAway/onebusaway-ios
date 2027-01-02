@@ -43,6 +43,9 @@ struct StopDeparturesBuilder {
     /// its header and toolbar already.
     var showsFreshnessInStaleNotice = false
 
+    /// The map sheet's shorter list; see `StopDeparturesSections.isCondensed`.
+    var isCondensed = false
+
     /// - Parameter walkTime: passed in rather than re-read off the view model,
     ///   so the header chip, the chronological partition and the walk divider
     ///   all render one snapshot of a value that moves with the user's location.
@@ -92,7 +95,8 @@ struct StopDeparturesBuilder {
             onRetry: onRetry,
             onShowAllRoutes: { viewModel.isListFiltered = false },
             onShowAllDepartureTypes: { viewModel.updateArrivalDepartureFilter(.all) },
-            onLoadMore: loadMore
+            onLoadMore: loadMore,
+            isCondensed: isCondensed
         )
     }
 
@@ -114,7 +118,7 @@ struct StopDeparturesBuilder {
 
     /// Switching modes collapses the open route card, then persists the choice
     /// as the app-wide "last used" seed.
-    private func change(sortType: StopSort) {
+    func change(sortType: StopSort) {
         withAnimation {
             expandedGroupID = nil
             userDefaults.set(sortType.rawValue, forKey: StopPageLifecycleKeys.lastUsedStopSort)
@@ -122,7 +126,7 @@ struct StopDeparturesBuilder {
         }
     }
 
-    private func togglePast() {
+    func togglePast() {
         withAnimation { pastCollapsed.toggle() }
     }
 
@@ -133,6 +137,7 @@ struct StopDeparturesBuilder {
     }
 
     private func toggleAlarm(for departure: ArrivalDeparture) {
+        guard !viewModel.isCancelInFlight(for: departure) else { return }
         if viewModel.alarm(for: departure) != nil {
             Task {
                 guard await viewModel.cancelAlarm(for: departure) else { return }

@@ -7,7 +7,3 @@ targets:
     entitlements:
       properties:
         aps-environment: development
-    info:
-      properties:
-        UIBackgroundModes:
-          - remote-notification

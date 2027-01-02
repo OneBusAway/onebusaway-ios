@@ -173,6 +173,12 @@ nonisolated final class SavedRouteServer: NSObject, URLDataLoader, @unchecked Se
         lock.withLock { heldRequests.formUnion(requests) }
     }
 
+    /// Answers everything that waits, and holds nothing more.
+    func release() {
+        lock.withLock { heldRequests = [] }
+        while !waiting.isEmpty { answer() }
+    }
+
     /// Answers the waiting request at `index`, by default with what was set for it.
     func answer(at index: Int = 0, with data: Data? = nil) {
         let (next, answer) = lock.withLock { () -> (Held, Result<Data, any Error>?) in

@@ -234,13 +234,54 @@ class AlarmBuilder: NSObject {
             //
             // The error itself, not a stand-in: the delegate tells a rider whose
             // notifications are off how to turn them on, and words the rest.
-            delegate?.alarmBuilder(self, error: error)
+            guard let delegate else {
+                // The page that words the failure has gone. Say so anyway, or
+                // the rider leaves believing an alarm is set.
+                await application.displayError(error)
+                return
+            }
+            delegate.alarmBuilder(self, error: error)
             return
         }
 
         alarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: self.arrivalDeparture, regionID: currentRegion.regionIdentifier)
         alarm.set(tripDate: self.arrivalDeparture.arrivalDepartureDate, alarmOffset: minutes)
 
-        delegate?.alarmBuilder(self, alarmCreated: alarm)
+        guard let delegate else {
+            // The page that asked for the alarm has gone, and it is the page
+            // that stores one. The server has it regardless, so keep it, or the
+            // rider gets a notification for an alarm they can't see or cancel.
+            Self.store(alarm, replacingEarlierIn: application)
+            return
+        }
+        delegate.alarmBuilder(self, alarmCreated: alarm)
+    }
+
+    /// Stores `alarm` when the page that would have recorded it has gone.
+    ///
+    /// The page also deletes the alarm a changed one replaces. Without that, the
+    /// earlier alarm on the same visit stays on the server and in the store: the
+    /// stop page shows one alarm per departure, so the earlier one would fire
+    /// with no way left to cancel it.
+    static func store(_ alarm: Alarm, replacingEarlierIn application: Application) {
+        let visit = alarm.deepLink.map(AlarmVisitIdentity.init)
+        let earlier = application.userDataStore.alarms.filter { stored in
+            guard let visit, stored.url != alarm.url else { return false }
+            return stored.deepLink.map(AlarmVisitIdentity.init) == visit
+        }
+
+        application.userDataStore.add(alarm: alarm)
+
+        guard !earlier.isEmpty else { return }
+        let remover = AlarmRemover(application: application)
+        Task { @MainActor in
+            for old in earlier {
+                do {
+                    try await remover.remove(old)
+                } catch {
+                    Logger.error("Failed to delete replaced alarm \(old.url): \(error)")
+                }
+            }
+        }
     }
 }

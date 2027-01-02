@@ -122,11 +122,11 @@ platform :ios do
   # TestFlight rejects "What to Test" text longer than this.
   CHANGELOG_LIMIT = 4000
 
-  # "What to Test" text: every change merged to main since the last TestFlight
+  # "What to Test" text: every change merged to the branch since the last TestFlight
   # build, plus a link to the history. Builds are nightly, so one build usually
   # carries several pull requests. The workflow's gate job passes the commit of
   # the last build in TESTFLIGHT_PREVIOUS_SHA; without it (first build, or that
-  # commit is gone from main's history) only the newest change is listed.
+  # commit is gone from the branch's history) only the newest change is listed.
   def testflight_changelog
     sha = sh("git", "rev-parse", "HEAD", log: false).strip
     previous = ENV.fetch("TESTFLIGHT_PREVIOUS_SHA", "").strip
@@ -135,7 +135,7 @@ platform :ios do
                             out: File::NULL, err: File::NULL)
     range = since_previous ? ["#{previous}..#{sha}"] : ["-1", sha]
 
-    # --first-parent walks main itself: one entry per merged pull request (or
+    # --first-parent walks the branch itself: one entry per merged pull request (or
     # direct push), not every commit inside each pull request.
     log = sh("git", "log", "--first-parent", "--format=%B%x00", *range, log: false)
     changes = log.split("\0").map(&:strip).reject(&:empty?).map { |m| "• #{change_summary(m)}" }

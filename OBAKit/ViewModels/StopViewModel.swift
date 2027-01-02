@@ -234,6 +234,7 @@ final class StopViewModel {
     }
 
     func alarm(for arrivalDeparture: ArrivalDeparture) -> Alarm? { alarmsCoordinator.alarm(for: arrivalDeparture) }
+    func isCancelInFlight(for arrivalDeparture: ArrivalDeparture) -> Bool { alarmsCoordinator.isCancelInFlight(for: arrivalDeparture) }
     func alarmLeadTimeMinutes(_ alarm: Alarm) -> Int { alarmsCoordinator.alarmLeadTimeMinutes(alarm) }
     func canCreateAlarm(for arrivalDeparture: ArrivalDeparture) -> Bool { alarmsCoordinator.canCreateAlarm(for: arrivalDeparture) }
     func recordAlarmCreated(_ alarm: Alarm) { alarmsCoordinator.recordAlarmCreated(alarm) }

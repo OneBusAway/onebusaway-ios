@@ -181,12 +181,17 @@ struct TripStopRow: View {
                         time
                     }
                     if let feasibility = row.transferFeasibility {
-                        Label(
-                            TripStopListView.transferWindowBadgeTitle(for: feasibility),
-                            systemImage: TripStopListView.transferWindowSymbolName(for: feasibility)
-                        )
+                        // Only the symbol takes the status colour: as text,
+                        // systemGreen and systemOrange are about 2.2:1 on a
+                        // light row, and the symbol's shape already differs.
+                        Label {
+                            Text(TripStopListView.transferWindowBadgeTitle(for: feasibility))
+                                .foregroundStyle(.primary)
+                        } icon: {
+                            Image(systemName: TripStopListView.transferWindowSymbolName(for: feasibility))
+                                .foregroundStyle(TripStopListView.transferWindowColor(for: feasibility))
+                        }
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(TripStopListView.transferWindowColor(for: feasibility))
                     }
                 }
                 .padding(.vertical, StopTripSpacing.stopRowVertical(compactMode))

@@ -31,6 +31,10 @@ nonisolated enum StopSheetHeaderMetrics {
     static let titleSubtitleSpacing: CGFloat = 2
     /// The close button's fixed size, and so the floor on the collapsed header's content row.
     static let closeButtonSize: CGFloat = 30
+    /// Under the chip row when the name is in the bar above and the chips are
+    /// the whole header. Small: a chip's 44pt touch target already stands it
+    /// off from what follows.
+    static let chipRowBottomPadding: CGFloat = 2
 
     /// The height `StopPageSheetHeaderView(isCollapsed: true)` needs: one line of the stop name
     /// (or the close button, whichever is taller), its padding, and the divider hairline.
@@ -73,6 +77,14 @@ struct StopPageSheetHeaderView: View {
     /// `true` at the sheet's `.tip` detent, where the header has roughly one row's worth of
     /// height to work with. See `collapsedHeight` for what has to survive that budget and why.
     var isCollapsed = false
+    /// `false` on the map panel's stop sheet, whose pinned top bar carries the
+    /// name and stop code beside its buttons (`StopSheetTitleBlock`). The bar
+    /// was a row of buttons over an empty strip, with the name on a row of its
+    /// own beneath: a band of the sheet's height spent on nothing.
+    var showsTitleBlock = true
+    /// Pinned at the end of the chip row, which scrolls beside it. The map
+    /// sheet's only way to change the sort, so it never scrolls out of reach.
+    var sortControl: StopSheetSortControl?
 
     /// Map focus state. This is the one view in the Stop page subtree that
     /// observes it — see `StopPageView`'s note on observation discipline.
@@ -118,51 +130,27 @@ struct StopPageSheetHeaderView: View {
             VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.blockSpacing) {
                 // The close button shares the name's line rather than sitting above it, so the
                 // header costs no vertical space beyond its content.
-                HStack(alignment: .top, spacing: 12) {
-                    // Name and stop code/direction combined into one VoiceOver element — they
-                    // describe one identity and should be read as a unit rather than two
-                    // separate focus stops.
-                    VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.titleSubtitleSpacing) {
-                        Text(stop.name)
-                            .font(.stopPageTitle)
-                            .foregroundStyle(.primary)
-                            .lineLimit(nameLineLimit)
-                            .fixedSize(horizontal: false, vertical: true)
+                if showsTitleBlock {
+                    HStack(alignment: .top, spacing: 12) {
+                        StopSheetTitleBlock(
+                            stop: stop,
+                            nameLineLimit: nameLineLimit,
+                            showsSubtitle: !isCollapsed,
+                            accessibilityLabel: headerAccessibilityLabel
+                        )
 
-                        if !isCollapsed {
-                            StopWheelchairBoardingMark.subtitle(subtitle, boarding: stop.wheelchairBoarding)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                // A stop code and a direction: short enough to wrap in full
-                                // at accessibility sizes, where two lines hold a word or two.
-                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                            if let wheelchairLine = StopWheelchairBoardingMark.line(for: stop.wheelchairBoarding) {
-                                wheelchairLine
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
+                        if showsCloseButton {
+                            StopSheetCloseButton(action: onClose)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                    // The routes-served summary lives here rather than on the chip row below:
-                    // that row has to stay reachable chip-by-chip (see `.contain` below), so the
-                    // one-element summary VoiceOver used to read there moves onto the header's own
-                    // identity element instead.
-                    .accessibilityLabel(headerAccessibilityLabel)
-
-                    if showsCloseButton {
-                        StopSheetCloseButton(action: onClose)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        onTitleBlockHeight?(
+                            StopSheetHeaderMetrics.topPadding + height + StopSheetHeaderMetrics.collapsedBottomPadding
+                        )
                     }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    onTitleBlockHeight?(
-                        StopSheetHeaderMetrics.topPadding + height + StopSheetHeaderMetrics.collapsedBottomPadding
-                    )
-                }
 
-                if !isCollapsed, walkTime != nil || bikeTime != nil || !chips.isEmpty {
+                if !isCollapsed, walkTime != nil || bikeTime != nil || !chips.isEmpty || sortControl != nil {
                     // Walk pill, bike pill, and chips share one row — the pills lead, a
                     // hairline separates them from the routes — on one line that scrolls
                     // sideways. It wrapped once, and a busy downtown stop's dozen routes took
@@ -171,44 +159,64 @@ struct StopPageSheetHeaderView: View {
                     //
                     // The pills and chips are tappable `Text`-shaped views rather than
                     // `Button`s; see `chipView(_:)`.
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 6) {
-                            if let walkTime {
-                                travelPill(.walk, walkTime)
-                            }
-                            if let bikeTime {
-                                travelPill(.bike, bikeTime)
-                            }
-                            if (walkTime != nil || bikeTime != nil) && !chips.isEmpty {
-                                rowSeparator
-                            }
-                            ForEach(chips) { chip in
-                                chipView(chip)
+                    HStack(spacing: 6) {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 6) {
+                                if let walkTime {
+                                    travelPill(.walk, walkTime)
+                                }
+                                if let bikeTime {
+                                    travelPill(.bike, bikeTime)
+                                }
+                                if (walkTime != nil || bikeTime != nil) && !chips.isEmpty {
+                                    rowSeparator
+                                }
+                                ForEach(chips) { chip in
+                                    chipView(chip)
+                                }
                             }
                         }
+                        .scrollIndicators(.hidden)
+                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                        // Edge to edge, so chips scroll out under the sheet's edge rather than
+                        // stopping at the header's margin, which reads as cut off.
+                        // At the trailing end, only where nothing is pinned there.
+                        .contentMargins(.leading, 16, for: .scrollContent)
+                        .contentMargins(.trailing, sortControl == nil ? 16 : 0, for: .scrollContent)
+                        .padding(.leading, -16)
+                        .padding(.trailing, sortControl == nil ? -16 : 0)
+                        // `.contain`, not `.ignore`: each chip carries its own trait and label (and
+                        // needs to be individually reachable for `.onTapGesture` to work under
+                        // VoiceOver), so the row can no longer collapse to one summary element. The
+                        // summary itself moved onto the header's identity label above.
+                        .accessibilityElement(children: .contain)
+
+                        if let sortControl { sortControl }
                     }
-                    .scrollIndicators(.hidden)
-                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                    // Edge to edge, so chips scroll out under the sheet's edge rather than
-                    // stopping at the header's margin, which reads as cut off.
-                    .contentMargins(.horizontal, 16, for: .scrollContent)
-                    .padding(.horizontal, -16)
-                    // `.contain`, not `.ignore`: each chip carries its own trait and label (and
-                    // needs to be individually reachable for `.onTapGesture` to work under
-                    // VoiceOver), so the row can no longer collapse to one summary element. The
-                    // summary itself moved onto the header's identity label above.
-                    .accessibilityElement(children: .contain)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        // With the name in the bar above, this row is what the
+                        // collapsed sheet shows under it.
+                        if !showsTitleBlock { onTitleBlockHeight?(height + StopSheetHeaderMetrics.chipRowBottomPadding) }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
-            .padding(.top, StopSheetHeaderMetrics.topPadding)
-            .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : StopSheetHeaderMetrics.expandedBottomPadding)
+            .padding(.top, showsTitleBlock ? StopSheetHeaderMetrics.topPadding : 0)
+            .padding(.bottom, bottomPadding)
 
             // Separates the identity block from the scrolling departures below it. The sheet has
-            // no nav bar hairline to do this job — its one bar is pinned above.
-            Divider()
+            // no nav bar hairline to do this job — its one bar is pinned above. Without the
+            // title block the chips sit directly over the cards and rows, and need no rule.
+            if showsTitleBlock {
+                Divider()
+            }
         }
+    }
+
+    private var bottomPadding: CGFloat {
+        if !showsTitleBlock { return StopSheetHeaderMetrics.chipRowBottomPadding }
+        return isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : StopSheetHeaderMetrics.expandedBottomPadding
     }
 
     /// The hairline between the walk pill and the route chips. Sized off the same metric the
@@ -339,6 +347,54 @@ struct StopPageSheetHeaderView: View {
             isCollapsed: isCollapsed,
             routeList: chips.isEmpty ? nil : routeListAccessibilityLabel
         )
+    }
+}
+
+/// A stop's name over its stop code and direction: the sheet header's identity
+/// block, and the map panel's stop sheet's top bar title.
+struct StopSheetTitleBlock: View {
+    let stop: Stop
+    var nameLineLimit = 2
+    var showsSubtitle = true
+    /// Replaces the combined children's label; see `StopSheetHeaderText.accessibilityLabel`.
+    let accessibilityLabel: String
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        // Name and stop code/direction combined into one VoiceOver element — they
+        // describe one identity and should be read as a unit rather than two
+        // separate focus stops.
+        VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.titleSubtitleSpacing) {
+            Text(stop.name)
+                .font(.stopPageTitle)
+                .foregroundStyle(.primary)
+                .lineLimit(nameLineLimit)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if showsSubtitle {
+                StopWheelchairBoardingMark.subtitle(StopSheetHeaderText.subtitle(for: stop), boarding: stop.wheelchairBoarding)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    // A stop code and a direction: short enough to wrap in full
+                    // at accessibility sizes, where two lines hold a word or two.
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                if let wheelchairLine = StopWheelchairBoardingMark.line(for: stop.wheelchairBoarding) {
+                    wheelchairLine
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        // The routes-served summary lives here rather than on the chip row below:
+        // that row has to stay reachable chip-by-chip, so the one-element summary
+        // VoiceOver used to read there moves onto the identity element instead.
+        .accessibilityLabel(accessibilityLabel)
+        // The Headings rotor's way to the stop, in the bar and in the list alike.
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

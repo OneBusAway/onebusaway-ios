@@ -294,13 +294,7 @@ final class MapClassicToolbarCoordinator {
     private func showWeather() {
         guard weatherDisplay != nil else { return }
 
-        let host = UIHostingController(
-            rootView: WeatherDetailPopupHost(viewModel: viewModel)
-        )
-        host.modalPresentationStyle = .overFullScreen
-        host.modalTransitionStyle = .crossDissolve
-        host.view.backgroundColor = .clear
-        onPresentWeather?(host)
+        onPresentWeather?(WeatherDetailPopupHost.makeController(viewModel: viewModel))
     }
 
     private func applyWeatherDisplay(_ display: WeatherDisplay?) {

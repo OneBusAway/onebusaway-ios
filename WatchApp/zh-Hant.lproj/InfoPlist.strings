@@ -1,1 +1,1 @@
-"NSLocationWhenInUseUsageDescription" = "查看您與大眾運輸的相對位置，協助您更輕鬆地前往目的地。";
+"NSLocationWhenInUseUsageDescription" = "查看您與大眾運輸的相對位置，協助您更輕鬆地前往目的地。開啟「下車提醒我」後，App 在背景執行時也會使用您的位置，直到您到站為止。";

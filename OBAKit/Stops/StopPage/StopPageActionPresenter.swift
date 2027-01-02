@@ -613,6 +613,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         // gate is only re-evaluated on the refresh tick — a departure can slip
         // inside the one-minute floor while the row still offers the button.
         guard viewModel.canCreateAlarm(for: arrivalDeparture) else { return }
+        guard !viewModel.isCancelInFlight(for: arrivalDeparture) else { return }
 
         // Add Alarm closes the card before the server answers, and the spinner lets
         // touches through. A picker opened now would take the pending flow's place,
@@ -803,27 +804,38 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, alarmCreated alarm: Alarm) {
         // `alarmFlow` is set as a unit in `showAlarmPicker`, so a builder
         // reporting success always has one — unless the view model has since
-        // been released, in which case there is nothing left to record on.
-        if let flow = alarmFlow, let viewModel = flow.viewModel {
-            // `replaceAlarm` indexes the new alarm synchronously and no-ops the
-            // delete when the departure had no prior alarm, so it serves both
-            // the create and change flows.
-            Task { await viewModel.replaceAlarm(with: alarm, for: flow.departure) }
+        // been released: the rider left the stop page while the request was
+        // in flight. The server has the alarm either way, so it still has to
+        // be stored, or it fires without the app knowing it exists and the
+        // rider can never cancel it.
+        guard let flow = alarmFlow, let viewModel = flow.viewModel else {
+            AlarmBuilder.store(alarm, replacingEarlierIn: application)
+            showAlarmCreated()
+            return
+        }
 
-            if alarmBuilder.trackOnLockScreen {
-                // Deferred for the same reason the failure path below is.
-                // `startLiveActivity` presents an error alert when
-                // `Activity.request` throws (activities disabled mid flow, quota,
-                // a push token failure), and until the picker's card has left,
-                // that alert would sit under the card's window.
-                let departure = flow.departure
-                Task { @MainActor in
-                    await alarmBuilder.waitForPickerDismissal()
-                    startLiveActivity(for: departure, viewModel: viewModel)
-                }
+        // `replaceAlarm` indexes the new alarm synchronously and no-ops the
+        // delete when the departure had no prior alarm, so it serves both
+        // the create and change flows.
+        Task { await viewModel.replaceAlarm(with: alarm, for: flow.departure) }
+
+        if alarmBuilder.trackOnLockScreen {
+            // Deferred for the same reason the failure path below is.
+            // `startLiveActivity` presents an error alert when
+            // `Activity.request` throws (activities disabled mid flow, quota,
+            // a push token failure), and until the picker's card has left,
+            // that alert would sit under the card's window.
+            let departure = flow.departure
+            Task { @MainActor in
+                await alarmBuilder.waitForPickerDismissal()
+                startLiveActivity(for: departure, viewModel: viewModel)
             }
         }
 
+        showAlarmCreated()
+    }
+
+    private func showAlarmCreated() {
         let message = OBALoc("stop_controller.alarm_created_message", value: "Alarm created", comment: "A message that appears when a user's alarm is created.")
         LoadingOverlayPresenter.showSuccessAndDismiss(message: message)
         alarmFlow = nil

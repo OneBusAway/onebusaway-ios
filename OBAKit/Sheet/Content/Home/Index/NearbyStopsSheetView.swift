@@ -151,6 +151,8 @@ struct NearbyStopsList: View {
                         Button(Strings.retry) {
                             Task { await viewModel.loadStops() }
                         }
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
                         .disabled(viewModel.isLoading)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
