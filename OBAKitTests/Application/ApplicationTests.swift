@@ -901,6 +901,137 @@ final class ApplicationTests: OBATestCase {
         #expect(fileStorage.storedCustomRegions.contains { $0.regionIdentifier == 889 })
     }
 
+    @Test @MainActor func `Opening an add-region deep link stashes confirmation without probing or switching`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name, fileStorage: fileStorage)
+        try #require(app.currentRegion?.regionIdentifier == Fixtures.pugetSoundRegion.regionIdentifier)
+
+        let scheme = try #require(Bundle.main.extensionURLScheme)
+        let addRegionURL = try #require(URL(string: "\(scheme)://add-region?name=Custom%20Transit&oba-url=https%3A%2F%2Fcustom.example.com%2F&region-id=777"))
+
+        dataLoader.resetRecordedRequestURLs()
+
+        let handled = app.application(UIApplication.shared, open: addRegionURL, options: [:])
+        #expect(handled)
+
+        let pending = try #require(app.pendingAddRegionConfirmation)
+        #expect(pending.name == "Custom Transit")
+        #expect(pending.obaURL.host == "custom.example.com")
+        #expect(pending.regionID == 777)
+        #expect(!app.presentAddRegionAlertOnActive)
+        #expect(app.addRegionTask == nil)
+        #expect(!dataLoader.recordedRequestURLs.contains { $0.host == "custom.example.com" })
+        #expect(app.currentRegion?.regionIdentifier == Fixtures.pugetSoundRegion.regionIdentifier)
+        #expect(fileStorage.storedCustomRegions.isEmpty)
+
+        // Draining before any root UI exists keeps the confirmation stashed without probing.
+        app.drainPendingUIPresentations()
+        #expect(app.pendingAddRegionConfirmation?.name == "Custom Transit")
+        #expect(!dataLoader.recordedRequestURLs.contains { $0.host == "custom.example.com" })
+    }
+
+    @Test @MainActor func `Opening an invalid add-region deep link clears pending confirmation and queues error alert`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name)
+        let scheme = try #require(Bundle.main.extensionURLScheme)
+        let validURL = try #require(URL(string: "\(scheme)://add-region?name=Custom&oba-url=https%3A%2F%2Fcustom.example.com%2F"))
+        let invalidURL = try #require(URL(string: "\(scheme)://add-region?name=MissingURL"))
+
+        #expect(app.application(UIApplication.shared, open: validURL, options: [:]))
+        #expect(app.pendingAddRegionConfirmation != nil)
+
+        #expect(app.application(UIApplication.shared, open: invalidURL, options: [:]))
+        #expect(app.pendingAddRegionConfirmation == nil)
+        #expect(app.presentAddRegionAlertOnActive)
+    }
+
+    @Test @MainActor func `Add-region confirmation alert shows region name, server host, and Cancel before Add`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name)
+
+        let defaultPortURL = try #require(URL(string: "https://api.example.com/oba"))
+        #expect(Application.serverDisplayName(for: defaultPortURL) == "api.example.com")
+
+        let explicitPortURL = try #require(URL(string: "https://transit.example.com:8443/api"))
+        #expect(Application.serverDisplayName(for: explicitPortURL) == "transit.example.com:8443")
+
+        let regionData = makeAddRegionURLData(name: "Metro Beta", regionID: 42, obaURL: explicitPortURL)
+        let alert = app.makeAddRegionConfirmationAlert(for: regionData)
+
+        #expect(alert.preferredStyle == .alert)
+        #expect(alert.title?.isEmpty == false)
+        let message = try #require(alert.message)
+        #expect(message.contains("Metro Beta"))
+        #expect(message.contains("transit.example.com:8443"))
+        #expect(alert.actions.count == 2)
+        #expect(alert.actions[0].style == .cancel)
+        #expect(alert.actions[0].title == Strings.cancel)
+        #expect(alert.actions[1].style == .default)
+    }
+
+    @Test @MainActor func `Confirming add-region probes the server and switches the active region`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+
+        let confirmedURL = try #require(URL(string: "https://confirmed.example.com/"))
+        dataLoader.mock(
+            URLString: "https://confirmed.example.com/api/where/agencies-with-coverage.json",
+            with: agenciesWithCoveragePayload(lat: 35.6762, lon: 139.6503)
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name, fileStorage: fileStorage)
+        let scheme = try #require(Bundle.main.extensionURLScheme)
+        let url = try #require(URL(string: "\(scheme)://add-region?name=Confirmed%20Transit&oba-url=https%3A%2F%2Fconfirmed.example.com%2F&region-id=777"))
+
+        dataLoader.resetRecordedRequestURLs()
+        #expect(app.application(UIApplication.shared, open: url, options: [:]))
+        let pending = try #require(app.pendingAddRegionConfirmation)
+        #expect(!dataLoader.recordedRequestURLs.contains { $0.host == "confirmed.example.com" })
+
+        app.confirmAddCustomRegion(from: pending)
+        await app.addRegionTask?.value
+
+        #expect(dataLoader.recordedRequestURLs.contains {
+            $0.host == "confirmed.example.com" && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+        #expect(app.currentRegion?.regionIdentifier == 777)
+        #expect(app.currentRegion?.name == "Confirmed Transit")
+        #expect(app.currentRegion?.OBABaseURL == confirmedURL)
+        #expect(fileStorage.storedCustomRegions.contains { $0.regionIdentifier == 777 })
+        #expect(!app.presentAddRegionAlertOnActive)
+    }
+
+    @Test @MainActor func `Confirming add-region when server fails keeps current region and queues error alert`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name, fileStorage: fileStorage)
+        let brokenURL = try #require(URL(string: "https://broken.example.com/"))
+        let regionData = makeAddRegionURLData(name: "Broken", regionID: 999, obaURL: brokenURL)
+
+        app.confirmAddCustomRegion(from: regionData)
+        await app.addRegionTask?.value
+
+        #expect(app.currentRegion?.regionIdentifier == Fixtures.pugetSoundRegion.regionIdentifier)
+        #expect(fileStorage.storedCustomRegions.isEmpty)
+        #expect(app.presentAddRegionAlertOnActive)
+    }
+
     @Test func `Application url scheme view stop with no root yet is stashed and accepted`() async {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)

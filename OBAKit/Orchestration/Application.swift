@@ -416,7 +416,12 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// A newer Plan Trip or Open Route request drops it.
     var pendingSearchText: String?
     private var presentDonationUIOnActive = false
-    private var presentAddRegionAlertOnActive = false
+    /// A custom region deep link waiting for rider confirmation before probing
+    /// its server or switching `currentRegion`. Drained once the root UI is up.
+    var pendingAddRegionConfirmation: AddRegionURLData?
+    /// The confirmation-triggered `addCustomRegion(from:)` task. Internal so tests can await it.
+    var addRegionTask: Task<Void, Never>?
+    var presentAddRegionAlertOnActive = false
     private var donationPromptID: String?
 
     public func pushService(_ pushService: PushService, receivedDonationPrompt id: String?) {
@@ -635,7 +640,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// (the deterministic post-root drain) and `applicationDidBecomeActive` (later
     /// foregrounds), and never fires while onboarding is the root.
     @MainActor
-    private func drainPendingUIPresentations() {
+    func drainPendingUIPresentations() {
         guard !isOnboardingRoot else { return }
 
         // Region still loading: the stop waits for a later drain, but the rest
@@ -687,16 +692,8 @@ public class Application: CoreApplication, PushServiceDelegate {
             donationPromptID = nil
         }
 
-        if presentAddRegionAlertOnActive, let topViewController {
-            // Show alert for nil addRegion data
-            let alertController = UIAlertController(
-                title: Strings.error,
-                message: OBALoc("region_url.error_messsage", value: "The provided region URL is invalid or does not point to a functional OBA server.", comment: "Error message of Custom Region URL if it's invalid or does not point to a functional OBA server"),
-                preferredStyle: .alert
-            )
-            alertController.addAction(UIAlertAction(title: Strings.ok, style: .default))
-            topViewController.present(alertController, animated: true)
-            presentAddRegionAlertOnActive = false
+        if drainPendingAddRegionPresentation() {
+            return
         }
     }
 
@@ -871,22 +868,7 @@ public class Application: CoreApplication, PushServiceDelegate {
             }
             return true
         case .addRegion(let regionData):
-            viewRouter.rootNavigateTo(page: .map)
-            Task { @MainActor in
-                do {
-                    guard let regionData else {
-                        presentAddRegionAlertOnActive = true
-                        drainPendingUIPresentations()
-                        return
-                    }
-
-                    try await addCustomRegion(from: regionData)
-                } catch {
-                    presentAddRegionAlertOnActive = true
-                    drainPendingUIPresentations()
-                    return
-                }
-            }
+            handleAddRegionDeepLink(regionData)
             return true
         }
     }

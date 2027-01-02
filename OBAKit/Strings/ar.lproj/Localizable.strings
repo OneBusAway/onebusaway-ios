@@ -1033,6 +1033,15 @@
 /* Title of the Region Picker Item, which lets the user choose a new region from the map. */
 "region_picker.title" = "اختيار المنطقة";
 
+/* Confirm button title in the alert shown before adding a custom transit region from a link. */
+"region_url.confirm_action" = "إضافة المنطقة";
+
+/* Message of the confirmation alert shown before adding a custom transit region from a link. %1$@ is the region name and %2$@ is the server host. */
+"region_url.confirm_message_fmt" = "هل تريد الاتصال بـ \"%1$@\" (%2$@) وتبديل منطقة النقل النشطة؟";
+
+/* Title of the confirmation alert shown before adding a custom transit region from a link. */
+"region_url.confirm_title" = "هل تريد إضافة منطقة مخصصة؟";
+
 /* Error message of Custom Region URL if it's invalid or does not point to a functional OBA server */
 "region_url.error_messsage" = "عنوان URL الخاص بالمنطقة غير صالح أو لا يشير إلى خادم OBA يعمل.";
 

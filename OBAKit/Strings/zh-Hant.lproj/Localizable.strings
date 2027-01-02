@@ -1033,6 +1033,15 @@
 /* Title of the Region Picker Item, which lets the user choose a new region from the map. */
 "region_picker.title" = "選擇區域";
 
+/* Confirm button title in the alert shown before adding a custom transit region from a link. */
+"region_url.confirm_action" = "新增區域";
+
+/* Message of the confirmation alert shown before adding a custom transit region from a link. %1$@ is the region name and %2$@ is the server host. */
+"region_url.confirm_message_fmt" = "要連線至「%1$@」（%2$@）並切換目前的大眾運輸區域嗎？";
+
+/* Title of the confirmation alert shown before adding a custom transit region from a link. */
+"region_url.confirm_title" = "新增自訂區域？";
+
 /* Error message of Custom Region URL if it's invalid or does not point to a functional OBA server */
 "region_url.error_messsage" = "提供的區域 URL 無效，或未指向可正常運作的 OBA 伺服器。";
 
